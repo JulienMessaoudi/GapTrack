@@ -12598,7 +12598,6 @@ function controlRiskBaseScore(row: ControlItem, plan?: PlanAction, proofStatus?:
   const status = controlStatusKey(row.realized);
   if (status === "non_conform") score += 36;
   else if (status === "partial") score += 24;
-  else if (status === "not_evaluated") score += 18;
   else if (status === "conform" && proofStatus !== "validated") score += 12;
 
   if (!hasAnyPlanFields(plan) && isGapStatus(row.realized)) score += 18;
@@ -12613,13 +12612,11 @@ function controlRiskBaseScore(row: ControlItem, plan?: PlanAction, proofStatus?:
 
 function buildRiskScenarios(rows: ControlItem[], plans: Record<string, PlanAction> | undefined, proofStatusFor: (controlId: string) => EvidenceStatus, lang: LangKey): RiskScenario[] {
   const map: Record<RiskFamilyKey, RiskScenario> = {} as Record<RiskFamilyKey, RiskScenario>;
-  const candidateRows = rows.filter((row) => {
+  for (const row of rows) {
+    const status = controlStatusKey(row.realized);
+    if (status === "not_evaluated" || status === "not_applicable") continue;
     const proof = proofStatusFor(row.id);
-    return isGapStatus(row.realized) || controlStatusKey(row.realized) === "not_evaluated" || (isImplementedStatus(row.realized) && proof !== "validated");
-  });
-
-  for (const row of candidateRows) {
-    const proof = proofStatusFor(row.id);
+    if (!isGapStatus(row.realized) && !(isImplementedStatus(row.realized) && proof !== "validated")) continue;
     const plan = plans?.[row.id];
     const baseScore = controlRiskBaseScore(row, plan, proof);
     const families = riskFamiliesForControl(row, proof);
@@ -12689,9 +12686,15 @@ function RisksView({ rows, plans, lang, proofStatusFor, onOpenControl, onOpenPla
     const gaps = rows.filter((r) => isGapStatus(r.realized)).length;
     const missingProofs = rows.filter((r) => isImplementedStatus(r.realized) && proofStatusFor(r.id) !== "validated").length;
     const missingPlans = rows.filter((r) => isGapStatus(r.realized) && !hasAnyPlanFields(plans?.[r.id])).length;
-    const topScore = risks[0]?.score || 0;
-    return { critical, high, gaps, missingProofs, missingPlans, topScore };
+    const evaluated = rows.filter((r) => {
+      const status = controlStatusKey(r.realized);
+      return status !== "not_evaluated" && status !== "not_applicable";
+    }).length;
+    const applicable = rows.filter((r) => controlStatusKey(r.realized) !== "not_applicable").length;
+    return { critical, high, gaps, missingProofs, missingPlans, applicable, evaluated };
   }, [risks, rows, plans, proofStatusFor]);
+
+  const dominantSeverity = risks[0]?.severity;
 
   const topControls = React.useMemo(() => {
     const unique = new Map<string, ControlItem>();
@@ -12716,13 +12719,20 @@ function RisksView({ rows, plans, lang, proofStatusFor, onOpenControl, onOpenPla
             <CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5" />{lang === "fr" ? "Cartographie des risques" : "Risk map"}</CardTitle>
             <p className="text-sm text-muted-foreground mt-1">
               {lang === "fr"
-                ? "Cette page transforme les écarts de contrôle en risques métier compréhensibles : quoi peut arriver, pourquoi, et quelle action lancer."
-                : "This page turns control gaps into business-readable risks: what can happen, why, and what action to start."}
+                ? "La cartographie s’appuie sur les écarts constatés et les preuves à valider des contrôles évalués."
+                : "The risk map is based on identified gaps and evidence awaiting validation for assessed controls."}
+            </p>
+            <p className="text-sm text-muted-foreground mt-1">
+              {lang === "fr"
+                ? `Couverture de l’évaluation : ${stats.evaluated} / ${stats.applicable} contrôles applicables évalués.`
+                : `Assessment coverage: ${stats.evaluated} / ${stats.applicable} applicable controls assessed.`}
             </p>
           </div>
-          <Badge variant="outline" className={riskSeverityClass(riskSeverityFromScore(stats.topScore))}>
-            {lang === "fr" ? "Niveau dominant : " : "Dominant level: "}{riskSeverityLabel(riskSeverityFromScore(stats.topScore), lang)}
-          </Badge>
+          {dominantSeverity && (
+            <Badge variant="outline" className={riskSeverityClass(dominantSeverity)}>
+              {lang === "fr" ? "Niveau dominant : " : "Dominant level: "}{riskSeverityLabel(dominantSeverity, lang)}
+            </Badge>
+          )}
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -12760,12 +12770,18 @@ function RisksView({ rows, plans, lang, proofStatusFor, onOpenControl, onOpenPla
         <Card>
           <CardContent className="py-10 text-center">
             <ShieldCheck className="h-10 w-10 mx-auto text-emerald-500 mb-3" />
-            <div className="font-semibold">{lang === "fr" ? "Aucun risque prioritaire détecté" : "No priority risk detected"}</div>
-            <p className="text-sm text-muted-foreground mt-1">
-              {lang === "fr"
-                ? "Les risques apparaîtront lorsque des contrôles seront non conformes, partiels, non évalués ou sans preuve validée."
-                : "Risks will appear when controls are non-compliant, partial, not evaluated or lack validated evidence."}
-            </p>
+            <div className="font-semibold">
+              {stats.evaluated === 0
+                ? (lang === "fr" ? "Aucun contrôle applicable évalué" : "No applicable controls assessed")
+                : (lang === "fr" ? "Aucun risque prioritaire détecté sur les contrôles évalués" : "No priority risk detected among assessed controls")}
+            </div>
+            {stats.evaluated < stats.applicable && (
+              <p className="text-sm text-muted-foreground mt-1">
+                {lang === "fr"
+                  ? "Poursuivez l’évaluation des contrôles applicables pour compléter la cartographie."
+                  : "Continue assessing applicable controls to complete the risk map."}
+              </p>
+            )}
           </CardContent>
         </Card>
       ) : (
