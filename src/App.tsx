@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -16600,13 +16600,12 @@ This will remove the account from GapTrack administration and persist the deleti
               readOnly={isFreeTrialExpired}
             />
           ) : null}
-            <AnimatePresence mode="wait">
+            {/* Unmount the previous panel in the same render that updates the header. */}
               {tab === "listing" && (
                 <motion.div
                   key="listing"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <ListingView
                 rows={rows}
@@ -16635,9 +16634,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "weekly" && (
                 <motion.div
                   key="weekly"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <WeeklyPriorityView
                     rows={rows}
@@ -16665,9 +16663,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "mywork" && (
                 <motion.div
                   key="mywork"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <MyWorkView
                     enabled={isPremiumTeamUser}
@@ -16686,9 +16683,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "inbox" && (
                 <motion.div
                   key="inbox"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <TeamDiscussionView
                     enabled={isPremiumTeamUser}
@@ -16707,9 +16703,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "risks" && (
                 <motion.div
                   key="risks"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <RisksView
                     rows={rows}
@@ -16732,9 +16727,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "dashboard" && (
                 <motion.div
                   key="dashboard"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <DashboardView
 				rows={rows}
@@ -16764,9 +16758,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "journal" && (
                 <motion.div
                   key="journal"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   {isPremiumTeamUser ? (
                     <AuditLogView
@@ -16796,9 +16789,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "settings" && (
                 <motion.div
                   key="settings"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <SettingsProfileView
                     activeUser={activeUser}
@@ -16814,9 +16806,8 @@ This will remove the account from GapTrack administration and persist the deleti
               {tab === "plan" && (
                 <motion.div
                   key="plan"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
+                  initial={{ y: 8 }}
+                  animate={{ y: 0 }}
                 >
                   <PlanView
 				rows={rows}
@@ -16841,7 +16832,6 @@ This will remove the account from GapTrack administration and persist the deleti
 			  />
                 </motion.div>
               )}
-            </AnimatePresence>
           </>
           )}
 </div>
