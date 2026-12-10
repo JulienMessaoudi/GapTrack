@@ -548,7 +548,6 @@ function PricingSection({ onSelectPlan, onRequestPremium }: { onSelectPlan: (pla
         "Stockage cloud partagé",
         "Validation / refus des preuves",
         "Journal d’audit avancé",
-        "Modèles personnalisés",
       ],
       reassurance: ["Activation sans perte des données", "Espace partagé sécurisé", "Accompagnement à l’activation"],
       cta: "Demander un devis Team",

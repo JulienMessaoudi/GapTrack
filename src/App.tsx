@@ -698,7 +698,7 @@ interface ListingOpenRequest {
   controlId?: string;
 }
 
-type FrameworkId = "ISO27001" | "NIS2" | "DORA" | "RGPD" | "PGSSI-S";
+type FrameworkId = string;
 
 function frameworkLabel(id: FrameworkId, lang: LangKey): string {
   switch (id) {
@@ -726,12 +726,12 @@ function normalizeLoadedFrameworkId(v: any): FrameworkId | null {
     .replace(/[\s_]+/g, "-")
     .replace(/^GDPR$/, "RGPD");
 
-  if (normalized === "ISO27001" || normalized === "ISO-27001") return "ISO27001";
+  if (normalized === "ISO27001" || normalized === "ISO-27001" || normalized === "ISO/IEC-27001") return "ISO27001";
   if (normalized === "PGSSI-S") return "PGSSI-S";
   if (normalized === "NIS2") return "NIS2";
   if (normalized === "DORA") return "DORA";
   if (normalized === "RGPD") return "RGPD";
-  return null;
+  return s;
 }
 
 function normalizeSessionFrameworkId(v: any): FrameworkId | null {
@@ -821,34 +821,13 @@ interface ChecklistTemplate {
   name: string;
   frameworkId: FrameworkId;
   version?: string;
-  builtIn?: boolean;
-  catalogId?: string;
-  revision?: string;
-  sourceUrl?: string;
-  sourceNotice?: string;
   createdAt: string; // ISO
   rows: TemplateRow[];
 }
 
-interface BuiltInFrameworkCatalog {
-  schemaVersion: number;
-  id: string;
-  frameworkId: FrameworkId;
-  name: string;
-  version: string;
-  revision: string;
-  publishedAt: string;
-  sourceUrl: string;
-  notice: string;
-  controlCount: number;
-  rows: TemplateRow[];
-}
-
-
 // ==================
 // Constants & (ASCII-only)
 // ==================
-const STORAGE_KEY = "grc_rssi_controls_v1"; // legacy (pre-sessions)
 const STORAGE_SETTINGS = "grc_rssi_settings_v1";
 const USERS_KEY = "gaptrack_users_v1";
 const ACTIVE_USER_KEY = "gaptrack_active_user_v1";
@@ -2278,7 +2257,6 @@ function generateWeeklyPlanForControl(row: ControlItem, lang: LangKey, baseDate 
 }
 
 // Dataset embedded (if any) or fetched fallback
-const FIXED_LISTING: ControlItem[] = [];
 
 // ==================
 // Utils
@@ -2925,9 +2903,6 @@ async function saveSearchableAuditReportPDF({
 // ==================
 // Storage helpers
 // ==================
-function loadLegacyRows(): ControlItem[] | null {
-  try { const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) as ControlItem[] : null; } catch { return null; }
-}
 function loadSettings() { try { const raw = localStorage.getItem(STORAGE_SETTINGS); return raw ? JSON.parse(raw) : {}; } catch { return {}; } }
 function saveSettings(s: any) { localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(s)); }
 
@@ -2946,7 +2921,7 @@ function normalizeUserRole(value: any): UserRole {
 const SECURITY_MIN_PASSWORD_LENGTH = 12;
 const SECURITY_MAX_PASSWORD_LENGTH = 128;
 const EVIDENCE_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per evidence file
-const TEMPLATE_IMPORT_MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB per CSV/JSON template
+const TEMPLATE_IMPORT_MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB per JSON/XLSX checklist
 
 const EVIDENCE_ALLOWED_EXTENSIONS = new Set([
   "pdf", "png", "jpg", "jpeg", "webp", "txt", "csv", "json", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
@@ -3006,12 +2981,12 @@ function validateEvidenceFile(file: File): string | null {
 function validateTemplateImportFile(file: File, lang: LangKey): string | null {
   const extension = getFileExtension(file.name);
   const declared = String(file.type || "").toLowerCase();
-  const validExtension = extension === "csv" || extension === "json";
-  const validMime = !declared || declared === "text/csv" || declared === "application/csv" || declared === "application/json";
+  const validExtension = extension === "json" || extension === "xlsx";
+  const validMime = !declared || declared === "application/octet-stream" || declared === "application/json" || declared === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
   if (!file || file.size <= 0) return lang === "fr" ? "Fichier invalide." : "Invalid file.";
   if (file.size > TEMPLATE_IMPORT_MAX_FILE_BYTES) return lang === "fr" ? "Template trop volumineux : 2 Mo maximum." : "Template too large: 2 MB maximum.";
-  if (!validExtension || !validMime) return lang === "fr" ? "Import limité aux fichiers CSV ou JSON." : "Import is limited to CSV or JSON files.";
+  if (!validExtension || !validMime) return lang === "fr" ? "Import limité aux fichiers JSON ou XLSX." : "Import is limited to JSON or XLSX files.";
 
   return null;
 }
@@ -3424,84 +3399,6 @@ function userCanDeleteAudits(user: AppUser | null | undefined): boolean {
 // ==================
 // Templates helpers
 // ==================
-const BUILT_IN_FRAMEWORK_CATALOG_PATHS = [
-  "/frameworks/iso-27001-2022-annex-a.json",
-];
-
-function parseBuiltInFrameworkCatalog(value: unknown): ChecklistTemplate {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Invalid built-in framework catalog.");
-  }
-
-  const raw = value as Partial<BuiltInFrameworkCatalog> & Record<string, unknown>;
-  const frameworkId = normalizeLoadedFrameworkId(raw.frameworkId);
-  const id = typeof raw.id === "string" ? raw.id.trim() : "";
-  const name = typeof raw.name === "string" ? raw.name.trim() : "";
-  const version = typeof raw.version === "string" ? raw.version.trim() : "";
-  const revision = typeof raw.revision === "string" ? raw.revision.trim() : "";
-  const sourceUrl = typeof raw.sourceUrl === "string" ? raw.sourceUrl.trim() : "";
-  const sourceNotice = typeof raw.notice === "string" ? raw.notice.trim() : "";
-  const publishedAt = typeof raw.publishedAt === "string" ? raw.publishedAt.trim() : "";
-
-  if (raw.schemaVersion !== 1 || !frameworkId || !id || !name || !version || !revision || !sourceUrl || !sourceNotice) {
-    throw new Error("Incomplete built-in framework catalog metadata.");
-  }
-  if (!Array.isArray(raw.rows)) throw new Error("Built-in framework catalog rows are missing.");
-
-  const rows = (raw.rows as unknown[]).map((row) => {
-    const item = row && typeof row === "object" && !Array.isArray(row)
-      ? row as Record<string, unknown>
-      : {};
-    return {
-      ref: String(item.ref ?? "").trim(),
-      domain: String(item.domain ?? "").trim(),
-      impact: normalizeImpact(item.impact),
-      description: String(item.description ?? "").trim(),
-    };
-  }).filter((row) => row.ref && row.domain && row.description);
-
-  const expectedCount = typeof raw.controlCount === "number" ? raw.controlCount : 0;
-  const uniqueRefs = new Set(rows.map((row) => row.ref));
-  if (!expectedCount || rows.length !== expectedCount || uniqueRefs.size !== rows.length) {
-    throw new Error("Built-in framework catalog control count or references are invalid.");
-  }
-  if (frameworkId === "ISO27001" && version === "2022") {
-    const annexControls = rows.filter((row) => /^A\.[5-8]\.\d+$/.test(row.ref));
-    if (annexControls.length !== 93) {
-      throw new Error("The ISO/IEC 27001:2022 catalog must contain all 93 Annex A controls.");
-    }
-  }
-
-  return {
-    id,
-    name,
-    frameworkId,
-    version,
-    builtIn: true,
-    catalogId: id,
-    revision,
-    sourceUrl,
-    sourceNotice,
-    createdAt: publishedAt || new Date().toISOString(),
-    rows,
-  };
-}
-
-async function loadBuiltInTemplates(): Promise<{ templates: ChecklistTemplate[]; failed: boolean }> {
-  const results = await Promise.allSettled(BUILT_IN_FRAMEWORK_CATALOG_PATHS.map(async (path) => {
-    const response = await fetch(path, { cache: "no-cache" });
-    if (!response.ok) throw new Error(`Unable to load ${path} (${response.status}).`);
-    return parseBuiltInFrameworkCatalog(await response.json());
-  }));
-
-  const templates: ChecklistTemplate[] = [];
-  results.forEach((result) => {
-    if (result.status === "fulfilled") templates.push(result.value);
-    else console.error("Unable to load a built-in framework catalog.", result.reason);
-  });
-  return { templates, failed: templates.length !== results.length };
-}
-
 function loadTemplates(): ChecklistTemplate[] {
   const raw = localStorage.getItem(TEMPLATES_KEY);
   if (!raw || raw === "null" || raw === "undefined") return [];
@@ -3509,7 +3406,7 @@ function loadTemplates(): ChecklistTemplate[] {
     const val = JSON.parse(raw);
     if (!Array.isArray(val)) return [];
     return val
-      .filter((t: any) => t && typeof t === "object" && typeof t.id === "string" && typeof t.name === "string" && typeof t.frameworkId === "string" && Array.isArray(t.rows))
+      .filter((t: any) => t && typeof t === "object" && typeof t.id === "string" && typeof t.name === "string" && typeof t.frameworkId === "string" && Array.isArray(t.rows) && !t.builtIn)
       .map((t: any) => {
         const fw = normalizeLoadedFrameworkId(t.frameworkId);
         if (!fw) return null;
@@ -3518,7 +3415,6 @@ function loadTemplates(): ChecklistTemplate[] {
           name: String(t.name),
           frameworkId: fw,
           version: t.version ? String(t.version) : undefined,
-          builtIn: false,
           createdAt: t.createdAt ? String(t.createdAt) : new Date().toISOString(),
           rows: (t.rows as any[])
             .map((r: any) => ({
@@ -3537,7 +3433,7 @@ function loadTemplates(): ChecklistTemplate[] {
 }
 
 function saveTemplates(list: ChecklistTemplate[]) {
-  localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list.filter((template) => !template.builtIn)));
+  localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list));
 }
 
 function loadLastTemplateByFramework(): Record<string, string> {
@@ -3577,66 +3473,26 @@ function templateRowsToControlItems(rows: TemplateRow[]): ControlItem[] {
     .filter((r) => r.description || r.ref);
 }
 
-function detectCsvSeparator(headerLine: string): string {
-  // common cases: ";" in FR exports, "," in EN exports, or tab
-  const semi = (headerLine.match(/;/g) || []).length;
-  const comma = (headerLine.match(/,/g) || []).length;
-  const tab = (headerLine.match(/\t/g) || []).length;
-  if (tab >= semi && tab >= comma) return "\t";
-  return semi >= comma ? ";" : ",";
-}
-
-function splitCsvLine(line: string, sep: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === sep && !inQuotes) {
-      out.push(cur);
-      cur = "";
-    } else {
-      cur += ch;
-    }
+function parseTemplateFromXlsxRows(table: unknown[][], lang: LangKey): TemplateRow[] {
+  const firstRow = table.findIndex((row) => row.some((value) => String(value ?? "").trim()));
+  if (firstRow < 0) return [];
+  const headers = table[firstRow].map((value) => normalizeRuleText(String(value ?? "").trim()).replace(/[\s_-]+/g, ""));
+  const ref = headers.findIndex((header) => ["ref", "reference", "id", "code"].includes(header));
+  const domain = headers.findIndex((header) => ["domain", "domaine", "category", "categorie"].includes(header));
+  const impact = headers.findIndex((header) => ["impact", "poids", "weight", "criticite"].includes(header));
+  const description = headers.findIndex((header) => ["description", "controlpoint", "pointdecontrole", "libelle", "title", "intitule"].includes(header));
+  if (description < 0) {
+    throw new Error(lang === "fr"
+      ? "La première feuille XLSX doit comporter une colonne Description ou Point de contrôle."
+      : "The first XLSX sheet must contain a Description or Control point column.");
   }
-  out.push(cur);
-  return out.map((s) => s.trim());
-}
 
-function parseTemplateFromCSV(csvText: string): TemplateRow[] {
-  const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  if (lines.length === 0) return [];
-  const sep = detectCsvSeparator(lines[0]);
-  const header = splitCsvLine(lines[0], sep).map(h => h.toLowerCase().replace(/\s+/g, ""));
-  const idx = (keys: string[]) => header.findIndex(h => keys.includes(h));
-  const iRef = idx(["ref","reference","controle","contrôle","id","code"]);
-  const iDomain = idx(["domain","domaine","categorie","catégorie","family","famille"]);
-  const iImpact = idx(["impact","poids","weight","criticality","criticite","criticité","priorite","priorité"]);
-  const iDesc = idx(["description","controlpoint","pointdecontrole","pointdecontrôle","controlepoint","libelle","libellé","title","intitule","intitulé"]);
-
-  const out: TemplateRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = splitCsvLine(lines[i], sep);
-    const ref = iRef >= 0 ? (cols[iRef] ?? "") : "";
-    const domain = iDomain >= 0 ? (cols[iDomain] ?? "") : "";
-    const impactRaw = iImpact >= 0 ? (cols[iImpact] ?? "") : "2";
-    const desc = iDesc >= 0 ? (cols[iDesc] ?? "") : (cols[cols.length - 1] ?? "");
-    if (!ref && !desc) continue;
-    out.push({
-      ref: String(ref).trim(),
-      domain: String(domain).trim() || "General",
-      impact: normalizeImpact(impactRaw),
-      description: String(desc).trim(),
-    });
-  }
-  return out;
+  return table.slice(firstRow + 1).map((row) => ({
+    ref: String(row[ref] ?? "").trim(),
+    domain: String(row[domain] ?? "").trim() || "General",
+    impact: normalizeImpact(row[impact]),
+    description: String(row[description] ?? "").trim(),
+  })).filter((row) => row.ref || row.description);
 }
 
 function parseTemplateFromJSON(jsonText: string): { name?: string; version?: string; rows: TemplateRow[] } {
@@ -3646,7 +3502,7 @@ function parseTemplateFromJSON(jsonText: string): { name?: string; version?: str
     : Array.isArray(obj?.controls) ? obj.controls
     : Array.isArray(obj?.items) ? obj.items
     : [];
-  const rows: TemplateRow[] = (arr as any[]).map((r: any) => ({
+  const rows: TemplateRow[] = (arr as any[]).filter((row) => row && typeof row === "object" && !Array.isArray(row)).map((r: any) => ({
     ref: String(r.ref ?? r.reference ?? r.id ?? "").trim(),
     domain: String(r.domain ?? r.domaine ?? r.category ?? "General").trim() || "General",
     impact: normalizeImpact(r.impact ?? r.weight ?? r.criticality ?? 2),
@@ -3657,37 +3513,29 @@ function parseTemplateFromJSON(jsonText: string): { name?: string; version?: str
   return { name, version, rows };
 }
 
-async function readFileAsText(file: File): Promise<string> {
-  return await new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => resolve(String(fr.result ?? ""));
-    fr.onerror = () => reject(fr.error);
-    fr.readAsText(file);
-  });
-}
+async function importTemplateFile(frameworkId: FrameworkId, file: File, lang: LangKey): Promise<ChecklistTemplate> {
+  const validationError = validateTemplateImportFile(file, lang);
+  if (validationError) throw new Error(validationError);
 
-async function importTemplateFile(frameworkId: FrameworkId, file: File): Promise<ChecklistTemplate> {
-  const text = await readFileAsText(file);
-  const ext = (file.name.split('.').pop() || '').toLowerCase();
-  let parsed: { name?: string; version?: string; rows: TemplateRow[] } = { rows: [] };
-  if (ext === 'csv') {
-    parsed.rows = parseTemplateFromCSV(text);
+  let parsed: ReturnType<typeof parseTemplateFromJSON>;
+  if (getFileExtension(file.name) === "xlsx") {
+    const { default: readXlsxFile } = await import("read-excel-file");
+    parsed = { rows: parseTemplateFromXlsxRows(await readXlsxFile(file), lang) };
   } else {
-    // default JSON
-    parsed = parseTemplateFromJSON(text);
-    if (!parsed.rows.length && text.trim().startsWith("ref")) {
-      parsed.rows = parseTemplateFromCSV(text);
-    }
+    parsed = parseTemplateFromJSON((await file.text()).replace(/^\uFEFF/, ""));
   }
-  const tpl: ChecklistTemplate = {
+  if (!parsed.rows.length) {
+    throw new Error(lang === "fr" ? "La grille ne contient aucun contrôle." : "The checklist contains no controls.");
+  }
+
+  return {
     id: uuid(),
-    name: parsed.name || file.name.replace(/\.(json|csv)$/i, ""),
+    name: parsed.name || file.name.replace(/\.(json|xlsx)$/i, ""),
     frameworkId,
     version: parsed.version,
     createdAt: new Date().toISOString(),
     rows: parsed.rows,
   };
-  return tpl;
 }
 
 // ==================
@@ -3705,59 +3553,9 @@ function downloadTextFile(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-function templateModelCSV(frameworkId: FrameworkId, lang: LangKey): string {
-  // Excel FR often expects ";" + UTF-8 BOM for accents.
-  const delimiter = lang === "fr" ? ";" : ",";
-  const NEWLINE = "\r\n";
-  const header = ["ref", "domain", "impact", "description"];
-  const exampleDomain = lang === "fr" ? "Organisation" : "Organization";
-  const exampleRef = frameworkId === "ISO27001" ? "A.5.1" : "1.1";
-  const exampleDesc =
-    lang === "fr"
-      ? "EXEMPLE (à remplacer) : contrôle interne / exigence de sécurité"
-      : "EXAMPLE (replace): internal control / security requirement";
-
-  const esc = (v: unknown) => {
-    const str = String(v ?? "").replace(/\r?\n/g, " ");
-    const safe = str.replaceAll('"', '""');
-    return `"${safe}"`;
-  };
-
-  const rows = [
-    header,
-    [exampleRef, exampleDomain, "2", exampleDesc],
-  ];
-
-  const csv = (lang === "fr" ? "\uFEFF" : "") + rows.map((r) => r.map(esc).join(delimiter)).join(NEWLINE);
-  return csv;
+function templateModelJSON(): string {
+  return JSON.stringify({ rows: [{ ref: "", domain: "", impact: 2, description: "" }] }, null, 2);
 }
-
-function templateModelJSON(frameworkId: FrameworkId, lang: LangKey): string {
-  const name =
-    lang === "fr"
-      ? `Modèle ${frameworkId} (à compléter)`
-      : `${frameworkId} template (fill me)`;
-  const version = frameworkId === "ISO27001" ? "2022" : "1.0";
-  const exampleDomain = lang === "fr" ? "Organisation" : "Organization";
-  const exampleRef = frameworkId === "ISO27001" ? "A.5.1" : "1.1";
-  const exampleDesc =
-    lang === "fr"
-      ? "EXEMPLE (à remplacer) : contrôle interne / exigence de sécurité"
-      : "EXAMPLE (replace): internal control / security requirement";
-
-  const payload = {
-    name,
-    version,
-    rows: [
-      { ref: exampleRef, domain: exampleDomain, impact: 2, description: exampleDesc },
-    ],
-  };
-
-  return JSON.stringify(payload, null, 2);
-}
-
-
-
 
 // ==================
 // Backend Supabase (audits, snapshots, journal)
@@ -4297,38 +4095,9 @@ async function apiPutSnapshot(auditId: string, payload: SnapshotPayload): Promis
   }
 }
 
-async function loadDefaultAuditRows(): Promise<ControlItem[]> {
-  const response = await fetch("/listing.json");
-  if (!response.ok) throw new Error(`Unable to load listing.json (${response.status}).`);
-  const value = await response.json();
-  return Array.isArray(value) ? value as ControlItem[] : [];
+function seedRowsFrom(rows: ControlItem[]): ControlItem[] {
+  return rows.map((row) => ({ ...row, realized: -2 }));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// Seed rows helper used when creating or resetting a session
-function seedRowsFrom(current: ControlItem[]): ControlItem[] {
-  if (current && current.length) return current.map((r) => ({ ...r, realized: -2 as ControlStatus }));
-  const legacy = loadLegacyRows();
-  if (legacy && legacy.length) return legacy.map((r) => ({ ...r }));
-  if (FIXED_LISTING && FIXED_LISTING.length) return FIXED_LISTING.map((r) => ({ ...r }));
-  return [];
-}
-
 
 // ==================
 // Theming CSS (dark that actually darkens surfaces)
@@ -5911,30 +5680,18 @@ function CreateAuditWizard({
   onClose,
   lang,
   templates,
-  catalogStatus,
-  currentSession,
-  currentRowsCount,
   onImportTemplate,
   onCreateAudit,
-  canImportTemplates = true,
-  onPremiumRequired,
 }:{
   open: boolean;
   onClose: () => void;
   lang: LangKey;
   templates: ChecklistTemplate[];
-  catalogStatus: "loading" | "ready" | "error";
-  currentSession: Session | null;
-  currentRowsCount: number;
   onImportTemplate: (frameworkId: FrameworkId, file: File) => Promise<ChecklistTemplate>;
-  canImportTemplates?: boolean;
-  onPremiumRequired?: (featureLabel?: string) => boolean;
   onCreateAudit: (payload: {
     name: string;
     frameworkId: FrameworkId;
     frameworkVersion?: string;
-    frameworkCatalogId?: string;
-    frameworkCatalogRevision?: string;
     scope: string;
     criticality: AuditCriticality;
     templateId?: string;
@@ -5950,8 +5707,8 @@ function CreateAuditWizard({
 }){
   useEffect(()=>{ document.body.style.overflow = open ? 'hidden' : ''; return () => { document.body.style.overflow = ''; }; }, [open]);
   const [step, setStep] = useState(0);
-  const [frameworkId, setFrameworkId] = useState<FrameworkId>("ISO27001");
-  const [source, setSource] = useState<"template" | "current">(currentRowsCount > 0 ? "current" : "template");
+  const [frameworkName, setFrameworkName] = useState("");
+  const frameworkId = normalizeLoadedFrameworkId(frameworkName) || "";
   const [name, setName] = useState("");
   const [scope, setScope] = useState("");
   const [criticality, setCriticality] = useState<AuditCriticality>("medium");
@@ -5963,59 +5720,23 @@ function CreateAuditWizard({
   const [objectives, setObjectives] = useState("");
   const [context, setContext] = useState("");
   const [templateId, setTemplateId] = useState<string>("");
-  const [confirmedReuse, setConfirmedReuse] = useState(false);
   const [busy, setBusy] = useState(false);
-  const autoSelectedVersionedSourceRef = useRef(false);
 
-  const available = templates.filter(t=>t.frameworkId === frameworkId);
-  const selected = available.find(t=>t.id === templateId) || null;
-
-  useEffect(()=>{
-    const list = templates.filter(t=>t.frameworkId === frameworkId);
-    const preferred = list.find((template) => template.builtIn) || list[0];
-    setTemplateId((prev) => list.some((tpl) => tpl.id === prev) ? prev : (preferred?.id || ""));
-  }, [frameworkId, templates]);
-
-  useEffect(()=>{
-    if (!open) {
-      autoSelectedVersionedSourceRef.current = false;
-      return;
-    }
-    setStep(0);
-    setSource(currentRowsCount > 0 ? "current" : "template");
-    setConfirmedReuse(false);
-    autoSelectedVersionedSourceRef.current = false;
-    setAuditDate((prev) => prev || defaultAuditDate());
-    setAuditor((prev) => prev || currentEvidenceActor());
-  }, [open, currentRowsCount]);
+  const available = templates.filter((template) => template.frameworkId.toLowerCase() === frameworkId.toLowerCase());
+  const selected = available.find((template) => template.id === templateId) || available[0];
+  const sourceReady = Boolean(frameworkId && selected?.rows.length);
 
   useEffect(() => {
-    if (!open || autoSelectedVersionedSourceRef.current) return;
-    const versioned = templates.find((template) => template.frameworkId === frameworkId && template.builtIn);
-    if (!versioned) return;
-    setTemplateId(versioned.id);
-    setSource("template");
-    autoSelectedVersionedSourceRef.current = true;
-  }, [frameworkId, open, templates]);
-
-  useEffect(()=>{
     if (!open) return;
-    const stamp = new Date().toISOString().slice(0,10);
-    const f = frameworkLabel(frameworkId, lang);
-    setName((prev) => prev.trim() ? prev : (lang==='fr'? `Audit ${f} ${stamp}` : `${f} Audit ${stamp}`));
-  }, [open, frameworkId, lang]);
+    setStep(0);
+    setFrameworkName("");
+    setTemplateId("");
+    setAuditDate((prev) => prev || defaultAuditDate());
+    setAuditor((prev) => prev || currentEvidenceActor());
+    setName((prev) => prev.trim() ? prev : `Audit SSI ${defaultAuditDate()}`);
+  }, [open]);
 
-  if(!open) return null;
-
-  const currentFramework = normalizeLoadedFrameworkId(currentSession?.frameworkId);
-  const currentVersion = currentSession?.frameworkVersion;
-  const matchingFramework = currentFramework === frameworkId;
-  const currentFrameworkLabel = currentFramework
-    ? `${frameworkLabel(currentFramework, lang)}${currentVersion ? ` · ${currentVersion}` : ""}`
-    : (lang === "fr" ? "Référentiel non renseigné" : "Framework not set");
-  const sourceReady = source === "current"
-    ? currentRowsCount > 0 && (matchingFramework || confirmedReuse)
-    : Boolean(selected && selected.rows.length > 0);
+  if (!open) return null;
 
   const stepValid = [
     Boolean(name.trim() && organization.trim() && auditDate && auditor.trim()),
@@ -6049,11 +5770,9 @@ function CreateAuditWizard({
       return;
     }
     if (step === 1) {
-      if (source === "current" && !matchingFramework && !confirmedReuse) {
-        toast.error(lang === "fr" ? "Confirmez la réutilisation de la grille pour ce référentiel." : "Confirm reuse of the checklist for this framework.");
-      } else {
-        toast.error(lang === "fr" ? "Sélectionnez une grille ou importez un modèle CSV/JSON." : "Select a checklist or import a CSV/JSON template.");
-      }
+      toast.error(!frameworkId
+        ? (lang === "fr" ? "Renseignez le nom du référentiel." : "Enter the framework name.")
+        : (lang === "fr" ? "Importez une grille JSON ou XLSX." : "Import a JSON or XLSX checklist."));
       return;
     }
     if (step === 2) {
@@ -6076,22 +5795,18 @@ function CreateAuditWizard({
     }
     if (busy) return;
 
-    const baseRows = source === "current"
-      ? []
-      : (selected ? templateRowsToControlItems(selected.rows) : []);
+    if (!selected) return;
 
     setBusy(true);
     try {
       const created = await onCreateAudit({
         name: name.trim(),
         frameworkId,
-        frameworkVersion: source === "template" ? selected?.version : matchingFramework ? currentVersion : undefined,
-        frameworkCatalogId: source === "template" ? selected?.catalogId : matchingFramework ? currentSession?.frameworkCatalogId : undefined,
-        frameworkCatalogRevision: source === "template" ? selected?.revision : matchingFramework ? currentSession?.frameworkCatalogRevision : undefined,
+        frameworkVersion: selected.version,
         scope: scope.trim(),
         criticality,
-        templateId: source === "template" ? selected?.id : undefined,
-        rows: baseRows,
+        templateId: selected.id,
+        rows: templateRowsToControlItems(selected.rows),
         organization: organization.trim(),
         auditor: auditor.trim(),
         sponsor: sponsor.trim(),
@@ -6216,25 +5931,16 @@ function CreateAuditWizard({
               <div className="wizard-grid">
                 <div>
                   <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Référentiel" : "Framework"}</div>
-                  <Select value={frameworkId} onValueChange={(v)=>{
-                    const nextFramework = v as FrameworkId;
-                    setFrameworkId(nextFramework);
-                    setConfirmedReuse(false);
-                    if (templates.some((template) => template.frameworkId === nextFramework && template.builtIn)) {
-                      setSource("template");
-                    }
-                  }}>
-                    <SelectTrigger className="w-full">
-                      <span className="truncate">{frameworkLabel(frameworkId, lang)}</span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ISO27001">ISO/IEC 27001</SelectItem>
-                      <SelectItem value="NIS2">NIS2</SelectItem>
-                      <SelectItem value="DORA">DORA</SelectItem>
-                      <SelectItem value="RGPD">{lang === "fr" ? "RGPD" : "GDPR"}</SelectItem>
-                      <SelectItem value="PGSSI-S">PGSSI-S</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Input
+                    aria-label={lang === "fr" ? "Nom du référentiel" : "Framework name"}
+                    value={frameworkName}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setFrameworkName(event.target.value);
+                      setTemplateId("");
+                    }}
+                    placeholder={lang === "fr" ? "Ex. Référentiel SSI interne" : "e.g. Internal security framework"}
+                  />
                 </div>
 
                 <div>
@@ -6253,203 +5959,64 @@ function CreateAuditWizard({
               </div>
 
               <div className="rounded-xl border p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="font-medium">{lang==='fr' ? "Source de la checklist" : "Checklist source"}</div>
-                    <p className="text-sm text-muted-foreground">
-                      {lang === "fr"
-                        ? "Utilisez la checklist déjà chargée. L’import de modèles CSV/JSON est réservé à Premium Team."
-                        : "Use the existing checklist. CSV/JSON template import is reserved for Premium Team."}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant={source === "current" ? "default" : "outline"}
-                      onClick={() => {
-                        setSource("current");
-                        setConfirmedReuse(false);
+                <div className="mb-3 font-medium">{lang === "fr" ? "Grille d’audit" : "Audit checklist"}</div>
+                <p className="mb-3 text-sm text-muted-foreground">
+                  {lang === "fr"
+                    ? "Importez votre grille JSON ou XLSX. Pour un XLSX, utilisez la première feuille avec les en-têtes Référence, Domaine, Impact et Description."
+                    : "Import your JSON or XLSX checklist. For XLSX, use the first sheet with Reference, Domain, Impact and Description headers."}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="file"
+                      accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      hidden
+                      disabled={busy || !frameworkId}
+                      onChange={async (event) => {
+                        const input = event.currentTarget;
+                        const file = input.files?.[0];
+                        if (!file) return;
+                        input.value = "";
+                        try {
+                          setBusy(true);
+                          const template = await onImportTemplate(frameworkId, file);
+                          setTemplateId(template.id);
+                          toast.success(lang === "fr" ? "Grille importée" : "Checklist imported");
+                        } catch (error) {
+                          toast.error(error instanceof Error ? error.message : (lang === "fr" ? "Import impossible." : "Import failed."));
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
-                      disabled={currentRowsCount <= 0}
-                    >
-                      {lang==='fr' ? "Checklist actuelle" : "Current checklist"}
-                      {currentRowsCount > 0 && <Badge className="ml-2" variant="secondary">{currentRowsCount}</Badge>}
+                    />
+                    <Button type="button" size="sm" variant="outline" disabled={busy || !frameworkId} onClick={(event) => {
+                      event.currentTarget.parentElement?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+                    }}>
+                      <Paperclip className="mr-2 h-4 w-4" />
+                      {lang === "fr" ? "Importer JSON / XLSX" : "Import JSON / XLSX"}
                     </Button>
-                    <Button
-                      size="sm"
-                      variant={source === "template" ? "default" : "outline"}
-                      onClick={()=>setSource("template")}
-                    >
-                      {lang==='fr' ? "Template / import" : "Template / import"}
-                    </Button>
-                  </div>
+                  </label>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => downloadTextFile("grille-audit.json", templateModelJSON(), "application/json;charset=utf-8;")}>
+                    <Download className="mr-2 h-4 w-4" />
+                    {lang === "fr" ? "Structure JSON" : "JSON structure"}
+                  </Button>
                 </div>
 
-                {source === "current" && (
-                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">
-                    <div className="font-medium">
-                      {currentSession?.name ? `${currentSession.name} · ` : ""}{currentFrameworkLabel}
-                      {!currentVersion && (lang === "fr" ? " · version non renseignée" : " · version not set")}
-                      {currentSession?.frameworkCatalogRevision && ` · ${lang === "fr" ? "rév." : "rev."} ${currentSession.frameworkCatalogRevision}`}
-                    </div>
-                    <div className="mt-1">
-                      {currentRowsCount > 0
-                        ? (lang === "fr" ? `${currentRowsCount} contrôles seront repris avec des statuts réinitialisés.` : `${currentRowsCount} controls will be reused with reset statuses.`)
-                        : (lang === "fr" ? "Aucune checklist actuelle disponible." : "No current checklist available.")}
-                    </div>
-                    {!matchingFramework && (
-                      <label className="mt-2 flex items-start gap-2">
-                        <input type="checkbox" className="mt-0.5" checked={confirmedReuse} onChange={(event) => setConfirmedReuse(event.target.checked)} />
-                        <span>{lang === "fr"
-                          ? "Je confirme la reprise de cette grille. Ses contrôles seront copiés tels quels sous le référentiel sélectionné."
-                          : "I confirm reuse of this checklist. Its controls will be copied as-is under the selected framework."}</span>
-                      </label>
-                    )}
-                  </div>
-                )}
-
-                {source === "template" && (
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-sm font-medium">{lang==='fr' ? "Template" : "Template"}</div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label className="inline-flex items-center gap-2">
-                          <input
-                            type="file"
-                            accept=".json,.csv,application/json,text/csv"
-                            style={{display:"none"}}
-                            disabled={busy || !canImportTemplates}
-                            onChange={async (e)=>{
-                              const f = e.target.files?.[0];
-                              if(!f) return;
-                              const fileError = validateTemplateImportFile(f, lang);
-                              if (fileError) {
-                                toast.error(fileError);
-                                (e.target as any).value = "";
-                                return;
-                              }
-                              try{
-                                setBusy(true);
-                                const tpl = await onImportTemplate(frameworkId, f);
-                                toast.success(lang==='fr' ? "Template importé" : "Template imported");
-                                setTemplateId(tpl.id);
-                              }catch(err){
-                                console.error(err);
-                                toast.error(err instanceof Error && err.message ? err.message : (lang==='fr' ? "Import impossible (format JSON/CSV)" : "Import failed (JSON/CSV format)"));
-                              }finally{
-                                setBusy(false);
-                                (e.target as any).value = "";
-                              }
-                            }}
-                          />
-                          <Button size="sm" variant="outline" onClick={(ev)=>{
-                            if (!canImportTemplates) {
-                              onPremiumRequired?.(lang === "fr" ? "L’import de modèles personnalisés" : "Custom template import");
-                              return;
-                            }
-                            const input = (ev.currentTarget.parentElement?.querySelector('input[type="file"]') as HTMLInputElement | null);
-                            input?.click();
-                          }} disabled={busy}>
-                            <Paperclip className="h-4 w-4 mr-2" />
-                            {lang==='fr' ? "Importer CSV/JSON" : "Import CSV/JSON"}
-                          </Button>
-                        </label>
-
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            const content = templateModelCSV(frameworkId, lang);
-                            downloadTextFile(`template_${frameworkId}.csv`, content, "text/csv;charset=utf-8;");
-                          }}
-                          disabled={busy}
-                        >
-                          <Download className="h-4 w-4 mr-2" />
-                          {lang === "fr" ? "Modèle CSV" : "CSV template"}
-                        </Button>
-
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            const content = templateModelJSON(frameworkId, lang);
-                            downloadTextFile(`template_${frameworkId}.json`, content, "application/json;charset=utf-8;");
-                          }}
-                          disabled={busy}
-                        >
-                          <Download className="h-4 w-4 mr-2" />
-                          {lang === "fr" ? "Modèle JSON" : "JSON template"}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {!canImportTemplates ? (
-                      <div className="mt-3 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 text-sm text-cyan-900 dark:text-cyan-100">
-                        {lang === "fr"
-                          ? "Free et Premium Solo permettent de travailler sur l’audit en cours. Les imports de modèles personnalisés sont inclus dans Premium Team."
-                          : "Free and Premium Solo let you work on the current audit. Custom template imports are included in Premium Team."}
-                      </div>
-                    ) : null}
-
-                    {available.length > 0 ? (
-                      <div className="mt-3">
-                        <Select value={templateId} onValueChange={(v)=>setTemplateId(v)}>
-                          <SelectTrigger className="w-full">
-                            <span className="truncate">{selected?.name || (lang==='fr' ? "Choisir un template" : "Pick a template")}</span>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {available.map(tpl => (
-                              <SelectItem key={tpl.id} value={tpl.id}>
-                                {tpl.name}{tpl.version ? ` · ${tpl.version}` : ""}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <div className="mt-2 text-xs text-muted-foreground">
-                          {selected ? (
-                            <span className="flex flex-wrap items-center gap-2">
-                              <span>{selected.rows.length} {lang==='fr' ? "contrôles" : "controls"}</span>
-                              {selected.version && <Badge variant="outline">{frameworkLabel(selected.frameworkId, lang)}:{selected.version}</Badge>}
-                              {selected.builtIn ? (
-                                <Badge variant="outline" className="border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                                  {lang === "fr" ? "Catalogue versionné" : "Versioned catalog"} · {selected.revision}
-                                </Badge>
-                              ) : (
-                                <span>• {lang==='fr' ? "créé" : "created"} {new Date(selected.createdAt).toLocaleString()}</span>
-                              )}
-                            </span>
-                          ) : (
-                            <span>{lang==='fr' ? "Aucun template sélectionné." : "No template selected."}</span>
-                          )}
-                        </div>
-                        {selected?.sourceNotice && (
-                          <div className="mt-3 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-                            <div>{selected.sourceNotice}</div>
-                            {selected.sourceUrl && (
-                              <a className="mt-2 inline-block text-primary hover:underline" href={selected.sourceUrl} target="_blank" rel="noreferrer">
-                                {lang === "fr" ? "Consulter la référence ISO" : "View the ISO reference"}
-                              </a>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ) : (catalogStatus === "ready" || frameworkId !== "ISO27001") && (
-                      <div className="mt-3 rounded-lg bg-muted/30 p-3 text-sm text-muted-foreground">
-                        {lang==='fr' ? "Aucun template pour ce référentiel. Importez un fichier CSV/JSON ou utilisez la checklist actuelle." : "No template for this framework yet. Import a CSV/JSON file or use the current checklist."}
-                      </div>
-                    )}
-                    {frameworkId === "ISO27001" && catalogStatus === "loading" && (
-                      <p role="status" className="mt-3 text-sm text-muted-foreground">
-                        {lang === "fr" ? "Chargement du catalogue intégré…" : "Loading the built-in catalog…"}
-                      </p>
-                    )}
-                    {frameworkId === "ISO27001" && catalogStatus === "error" && (
-                      <p role="alert" className="mt-3 rounded-lg border border-destructive/30 p-3 text-sm text-destructive">
-                        {lang === "fr"
-                          ? "Le catalogue intégré ISO/IEC 27001 n’a pas pu être chargé. Rechargez la page pour réessayer."
-                          : "The built-in ISO/IEC 27001 catalog could not be loaded. Reload the page to retry."}
-                      </p>
-                    )}
+                {selected && (
+                  <div className="mt-3 space-y-2">
+                    <Select value={selected.id} onValueChange={setTemplateId}>
+                      <SelectTrigger aria-label={lang === "fr" ? "Grille importée" : "Imported checklist"} className="w-full">
+                        <span className="truncate">{selected.name}</span>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {available.map((template) => (
+                          <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-sm text-muted-foreground">
+                      {selected.rows.length} {lang === "fr" ? "contrôles" : "controls"}
+                    </p>
                   </div>
                 )}
               </div>
@@ -6512,19 +6079,13 @@ function CreateAuditWizard({
                   <div className="flex justify-between gap-4 border-b pb-2">
                     <span className="text-muted-foreground">{lang === "fr" ? "Référentiel" : "Framework"}</span>
                     <span className="text-right font-medium">
-                      {source === "template" && selected?.version
-                        ? `${frameworkLabel(frameworkId, lang)}:${selected.version}`
-                        : source === "current" && matchingFramework && currentVersion
-                          ? `${frameworkLabel(frameworkId, lang)}:${currentVersion}`
-                          : frameworkLabel(frameworkId, lang)}
+                      {frameworkLabel(frameworkId, lang)}{selected?.version ? ` · ${selected.version}` : ""}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4 border-b pb-2">
                     <span className="text-muted-foreground">{lang === "fr" ? "Checklist" : "Checklist"}</span>
                     <span className="text-right font-medium">
-                      {source === "current"
-                        ? `${currentRowsCount} ${lang === "fr" ? "contrôles repris" : "reused controls"} · ${currentSession?.name ? `${currentSession.name} · ` : ""}${currentFrameworkLabel}`
-                        : `${selected?.rows.length || 0} ${lang === "fr" ? "contrôles" : "controls"}${selected?.revision ? ` · révision ${selected.revision}` : ""}`}
+                      {selected?.name} · {selected?.rows.length || 0} {lang === "fr" ? "contrôles" : "controls"}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4 border-b pb-2">
@@ -8472,7 +8033,6 @@ function SettingsProfileView({
         lang === "fr" ? "Affectation des actions" : "Action assignment",
         lang === "fr" ? "Validation / refus des preuves" : "Evidence validation / rejection workflow",
         lang === "fr" ? "Journal d’audit avancé" : "Advanced audit log",
-        lang === "fr" ? "Import de modèles personnalisés" : "Custom template imports",
       ]
     : hasPremiumSoloSubscription
       ? [
@@ -14263,26 +13823,8 @@ function GapTrackApp({
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState("");
 
-  // Built-in versioned catalogs are loaded from public assets. Only custom
-  // templates are persisted in localStorage.
   const [customTemplates, setCustomTemplates] = useState<ChecklistTemplate[]>(() => loadTemplates());
-  const [builtInTemplates, setBuiltInTemplates] = useState<ChecklistTemplate[]>([]);
-  const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
-  const templates = React.useMemo(
-    () => [...builtInTemplates, ...customTemplates],
-    [builtInTemplates, customTemplates]
-  );
-
   useEffect(() => { try { saveTemplates(customTemplates); } catch {} }, [customTemplates]);
-  useEffect(() => {
-    let cancelled = false;
-    void loadBuiltInTemplates().then(({ templates: loaded, failed }) => {
-      if (cancelled) return;
-      setBuiltInTemplates(loaded);
-      setCatalogStatus(failed ? "error" : "ready");
-    });
-    return () => { cancelled = true; };
-  }, []);
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -15812,7 +15354,7 @@ This will remove the account from GapTrack administration and persist the deleti
           bootstrap: true,
         };
         const initialSnapshot = normalizeSnapshotPayload({
-          rows: await loadDefaultAuditRows().catch(() => seedRowsFrom([])),
+          rows: [],
           evidenceMap: {},
           proofStatusMap: {},
           plans: {},
@@ -15860,7 +15402,7 @@ This will remove the account from GapTrack administration and persist the deleti
         let snapshot = await fetchPersistedSnapshot(sessionId);
         if (!snapshot) {
           snapshot = normalizeSnapshotPayload({
-            rows: await loadDefaultAuditRows().catch(() => seedRowsFrom([])),
+            rows: [],
             evidenceMap: await mergeEvidenceMapWithBackend(sessionId, {}),
             proofStatusMap: {},
             plans: {},
@@ -16074,10 +15616,7 @@ This will remove the account from GapTrack administration and persist the deleti
 
   const handleImportTemplate = React.useCallback(async (frameworkId: FrameworkId, file: File) => {
     if (!requireAuditManager()) throw new Error(lang === "fr" ? "Droits insuffisants" : "Insufficient rights");
-    if (!requirePremiumFeature(lang === "fr" ? "L’import de modèles personnalisés" : "Custom template import")) {
-      throw new Error(lang === "fr" ? "Import réservé à Premium Team" : "Premium Team required for import");
-    }
-    const tpl = await importTemplateFile(frameworkId, file);
+    const tpl = await importTemplateFile(frameworkId, file, lang);
     setCustomTemplates((prev) => {
       const next = [tpl, ...prev.filter(p => p.id !== tpl.id)];
       return next;
@@ -16088,7 +15627,7 @@ This will remove the account from GapTrack administration and persist the deleti
       saveLastTemplateByFramework(last);
     }catch{}
     return tpl;
-  }, [requireAuditManager, requirePremiumFeature, lang]);
+  }, [requireAuditManager, lang]);
 
   const allowCreateAuditForPlan = React.useCallback(() => {
     if (isFreeTrialExpired) {
@@ -16267,7 +15806,7 @@ This will remove the account from GapTrack administration and persist the deleti
           bootstrap: true,
         };
         const freshSnapshot = normalizeSnapshotPayload({
-          rows: await loadDefaultAuditRows().catch(() => seedRowsFrom([])),
+          rows: [],
           evidenceMap: {},
           proofStatusMap: {},
           plans: {},
@@ -16953,20 +16492,13 @@ This will remove the account from GapTrack administration and persist the deleti
         open={wizardOpen}
         onClose={()=>setWizardOpen(false)}
         lang={lang}
-        templates={templates}
-        catalogStatus={catalogStatus}
-        currentSession={currentSession}
-        currentRowsCount={rows.length}
+        templates={customTemplates}
         onImportTemplate={handleImportTemplate}
-        canImportTemplates={isPremiumTeamUser}
-        onPremiumRequired={requirePremiumFeature}
-        onCreateAudit={async ({ name, frameworkId, frameworkVersion, frameworkCatalogId, frameworkCatalogRevision, scope, criticality, templateId, rows: tplRows, organization, auditor, sponsor, auditDate, auditType, objectives, context }) => {
+        onCreateAudit={async ({ name, frameworkId, frameworkVersion, scope, criticality, templateId, rows: tplRows, organization, auditor, sponsor, auditDate, auditType, objectives, context }) => {
           const sessionBase: Omit<Session, "id" | "createdAt"> = {
             name,
             frameworkId,
             frameworkVersion,
-            frameworkCatalogId,
-            frameworkCatalogRevision,
             scope,
             criticality,
             templateId,
@@ -16979,19 +16511,9 @@ This will remove the account from GapTrack administration and persist the deleti
             context,
           };
 
-          if (tplRows && tplRows.length > 0) {
-            const s: Session = { id: uuid(), createdAt: new Date().toISOString(), ...sessionBase };
-            return createSessionFromRows(s, tplRows);
-          }
-          // Source = current checklist (reset statuses)
-          const s: Session = {
-            id: uuid(),
-            createdAt: new Date().toISOString(),
-            ...sessionBase,
-            templateId: undefined,
-          };
-          const base = seedRowsFrom(rows);
-          return createSessionFromRows(s, base);
+          if (!tplRows.length) return false;
+          const session: Session = { id: uuid(), createdAt: new Date().toISOString(), ...sessionBase };
+          return createSessionFromRows(session, tplRows);
         }}
       />
 
