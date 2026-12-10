@@ -3465,8 +3465,11 @@ function parseBuiltInFrameworkCatalog(value: unknown): ChecklistTemplate {
   if (!expectedCount || rows.length !== expectedCount || uniqueRefs.size !== rows.length) {
     throw new Error("Built-in framework catalog control count or references are invalid.");
   }
-  if (frameworkId === "ISO27001" && version === "2022" && rows.length !== 93) {
-    throw new Error("The ISO/IEC 27001:2022 Annex A assessment catalog must contain 93 controls.");
+  if (frameworkId === "ISO27001" && version === "2022") {
+    const annexControls = rows.filter((row) => /^A\.[5-8]\.\d+$/.test(row.ref));
+    if (annexControls.length !== 93) {
+      throw new Error("The ISO/IEC 27001:2022 catalog must contain all 93 Annex A controls.");
+    }
   }
 
   return {
@@ -3484,7 +3487,7 @@ function parseBuiltInFrameworkCatalog(value: unknown): ChecklistTemplate {
   };
 }
 
-async function loadBuiltInTemplates(): Promise<ChecklistTemplate[]> {
+async function loadBuiltInTemplates(): Promise<{ templates: ChecklistTemplate[]; failed: boolean }> {
   const results = await Promise.allSettled(BUILT_IN_FRAMEWORK_CATALOG_PATHS.map(async (path) => {
     const response = await fetch(path, { cache: "no-cache" });
     if (!response.ok) throw new Error(`Unable to load ${path} (${response.status}).`);
@@ -3496,7 +3499,7 @@ async function loadBuiltInTemplates(): Promise<ChecklistTemplate[]> {
     if (result.status === "fulfilled") templates.push(result.value);
     else console.error("Unable to load a built-in framework catalog.", result.reason);
   });
-  return templates;
+  return { templates, failed: templates.length !== results.length };
 }
 
 function loadTemplates(): ChecklistTemplate[] {
@@ -5908,6 +5911,8 @@ function CreateAuditWizard({
   onClose,
   lang,
   templates,
+  catalogStatus,
+  currentSession,
   currentRowsCount,
   onImportTemplate,
   onCreateAudit,
@@ -5918,6 +5923,8 @@ function CreateAuditWizard({
   onClose: () => void;
   lang: LangKey;
   templates: ChecklistTemplate[];
+  catalogStatus: "loading" | "ready" | "error";
+  currentSession: Session | null;
   currentRowsCount: number;
   onImportTemplate: (frameworkId: FrameworkId, file: File) => Promise<ChecklistTemplate>;
   canImportTemplates?: boolean;
@@ -5956,6 +5963,7 @@ function CreateAuditWizard({
   const [objectives, setObjectives] = useState("");
   const [context, setContext] = useState("");
   const [templateId, setTemplateId] = useState<string>("");
+  const [confirmedReuse, setConfirmedReuse] = useState(false);
   const [busy, setBusy] = useState(false);
   const autoSelectedVersionedSourceRef = useRef(false);
 
@@ -5975,6 +5983,7 @@ function CreateAuditWizard({
     }
     setStep(0);
     setSource(currentRowsCount > 0 ? "current" : "template");
+    setConfirmedReuse(false);
     autoSelectedVersionedSourceRef.current = false;
     setAuditDate((prev) => prev || defaultAuditDate());
     setAuditor((prev) => prev || currentEvidenceActor());
@@ -5998,8 +6007,14 @@ function CreateAuditWizard({
 
   if(!open) return null;
 
+  const currentFramework = normalizeLoadedFrameworkId(currentSession?.frameworkId);
+  const currentVersion = currentSession?.frameworkVersion;
+  const matchingFramework = currentFramework === frameworkId;
+  const currentFrameworkLabel = currentFramework
+    ? `${frameworkLabel(currentFramework, lang)}${currentVersion ? ` · ${currentVersion}` : ""}`
+    : (lang === "fr" ? "Référentiel non renseigné" : "Framework not set");
   const sourceReady = source === "current"
-    ? currentRowsCount > 0
+    ? currentRowsCount > 0 && (matchingFramework || confirmedReuse)
     : Boolean(selected && selected.rows.length > 0);
 
   const stepValid = [
@@ -6034,7 +6049,11 @@ function CreateAuditWizard({
       return;
     }
     if (step === 1) {
-      toast.error(lang === "fr" ? "Sélectionnez une checklist actuelle ou importez un template CSV/JSON." : "Select the current checklist or import a CSV/JSON template.");
+      if (source === "current" && !matchingFramework && !confirmedReuse) {
+        toast.error(lang === "fr" ? "Confirmez la réutilisation de la grille pour ce référentiel." : "Confirm reuse of the checklist for this framework.");
+      } else {
+        toast.error(lang === "fr" ? "Sélectionnez une grille ou importez un modèle CSV/JSON." : "Select a checklist or import a CSV/JSON template.");
+      }
       return;
     }
     if (step === 2) {
@@ -6066,9 +6085,9 @@ function CreateAuditWizard({
       const created = await onCreateAudit({
         name: name.trim(),
         frameworkId,
-        frameworkVersion: source === "template" ? selected?.version : undefined,
-        frameworkCatalogId: source === "template" ? selected?.catalogId : undefined,
-        frameworkCatalogRevision: source === "template" ? selected?.revision : undefined,
+        frameworkVersion: source === "template" ? selected?.version : matchingFramework ? currentVersion : undefined,
+        frameworkCatalogId: source === "template" ? selected?.catalogId : matchingFramework ? currentSession?.frameworkCatalogId : undefined,
+        frameworkCatalogRevision: source === "template" ? selected?.revision : matchingFramework ? currentSession?.frameworkCatalogRevision : undefined,
         scope: scope.trim(),
         criticality,
         templateId: source === "template" ? selected?.id : undefined,
@@ -6200,6 +6219,7 @@ function CreateAuditWizard({
                   <Select value={frameworkId} onValueChange={(v)=>{
                     const nextFramework = v as FrameworkId;
                     setFrameworkId(nextFramework);
+                    setConfirmedReuse(false);
                     if (templates.some((template) => template.frameworkId === nextFramework && template.builtIn)) {
                       setSource("template");
                     }
@@ -6246,7 +6266,10 @@ function CreateAuditWizard({
                     <Button
                       size="sm"
                       variant={source === "current" ? "default" : "outline"}
-                      onClick={()=>setSource("current")}
+                      onClick={() => {
+                        setSource("current");
+                        setConfirmedReuse(false);
+                      }}
                       disabled={currentRowsCount <= 0}
                     >
                       {lang==='fr' ? "Checklist actuelle" : "Current checklist"}
@@ -6265,13 +6288,23 @@ function CreateAuditWizard({
                 {source === "current" && (
                   <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">
                     <div className="font-medium">
-                      {lang === "fr" ? "Checklist actuelle — version non renseignée" : "Current checklist — version not set"}
+                      {currentSession?.name ? `${currentSession.name} · ` : ""}{currentFrameworkLabel}
+                      {!currentVersion && (lang === "fr" ? " · version non renseignée" : " · version not set")}
+                      {currentSession?.frameworkCatalogRevision && ` · ${lang === "fr" ? "rév." : "rev."} ${currentSession.frameworkCatalogRevision}`}
                     </div>
                     <div className="mt-1">
                       {currentRowsCount > 0
                         ? (lang === "fr" ? `${currentRowsCount} contrôles seront repris avec des statuts réinitialisés.` : `${currentRowsCount} controls will be reused with reset statuses.`)
                         : (lang === "fr" ? "Aucune checklist actuelle disponible." : "No current checklist available.")}
                     </div>
+                    {!matchingFramework && (
+                      <label className="mt-2 flex items-start gap-2">
+                        <input type="checkbox" className="mt-0.5" checked={confirmedReuse} onChange={(event) => setConfirmedReuse(event.target.checked)} />
+                        <span>{lang === "fr"
+                          ? "Je confirme la reprise de cette grille. Ses contrôles seront copiés tels quels sous le référentiel sélectionné."
+                          : "I confirm reuse of this checklist. Its controls will be copied as-is under the selected framework."}</span>
+                      </label>
+                    )}
                   </div>
                 )}
 
@@ -6400,10 +6433,22 @@ function CreateAuditWizard({
                           </div>
                         )}
                       </div>
-                    ) : (
+                    ) : (catalogStatus === "ready" || frameworkId !== "ISO27001") && (
                       <div className="mt-3 rounded-lg bg-muted/30 p-3 text-sm text-muted-foreground">
                         {lang==='fr' ? "Aucun template pour ce référentiel. Importez un fichier CSV/JSON ou utilisez la checklist actuelle." : "No template for this framework yet. Import a CSV/JSON file or use the current checklist."}
                       </div>
+                    )}
+                    {frameworkId === "ISO27001" && catalogStatus === "loading" && (
+                      <p role="status" className="mt-3 text-sm text-muted-foreground">
+                        {lang === "fr" ? "Chargement du catalogue intégré…" : "Loading the built-in catalog…"}
+                      </p>
+                    )}
+                    {frameworkId === "ISO27001" && catalogStatus === "error" && (
+                      <p role="alert" className="mt-3 rounded-lg border border-destructive/30 p-3 text-sm text-destructive">
+                        {lang === "fr"
+                          ? "Le catalogue intégré ISO/IEC 27001 n’a pas pu être chargé. Rechargez la page pour réessayer."
+                          : "The built-in ISO/IEC 27001 catalog could not be loaded. Reload the page to retry."}
+                      </p>
                     )}
                   </div>
                 )}
@@ -6469,14 +6514,16 @@ function CreateAuditWizard({
                     <span className="text-right font-medium">
                       {source === "template" && selected?.version
                         ? `${frameworkLabel(frameworkId, lang)}:${selected.version}`
-                        : frameworkLabel(frameworkId, lang)}
+                        : source === "current" && matchingFramework && currentVersion
+                          ? `${frameworkLabel(frameworkId, lang)}:${currentVersion}`
+                          : frameworkLabel(frameworkId, lang)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4 border-b pb-2">
                     <span className="text-muted-foreground">{lang === "fr" ? "Checklist" : "Checklist"}</span>
                     <span className="text-right font-medium">
                       {source === "current"
-                        ? `${currentRowsCount} ${lang === "fr" ? "contrôles actuels · non versionnés" : "current controls · unversioned"}`
+                        ? `${currentRowsCount} ${lang === "fr" ? "contrôles repris" : "reused controls"} · ${currentSession?.name ? `${currentSession.name} · ` : ""}${currentFrameworkLabel}`
                         : `${selected?.rows.length || 0} ${lang === "fr" ? "contrôles" : "controls"}${selected?.revision ? ` · révision ${selected.revision}` : ""}`}
                     </span>
                   </div>
@@ -14220,6 +14267,7 @@ function GapTrackApp({
   // templates are persisted in localStorage.
   const [customTemplates, setCustomTemplates] = useState<ChecklistTemplate[]>(() => loadTemplates());
   const [builtInTemplates, setBuiltInTemplates] = useState<ChecklistTemplate[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const templates = React.useMemo(
     () => [...builtInTemplates, ...customTemplates],
     [builtInTemplates, customTemplates]
@@ -14228,8 +14276,10 @@ function GapTrackApp({
   useEffect(() => { try { saveTemplates(customTemplates); } catch {} }, [customTemplates]);
   useEffect(() => {
     let cancelled = false;
-    void loadBuiltInTemplates().then((loaded) => {
-      if (!cancelled) setBuiltInTemplates(loaded);
+    void loadBuiltInTemplates().then(({ templates: loaded, failed }) => {
+      if (cancelled) return;
+      setBuiltInTemplates(loaded);
+      setCatalogStatus(failed ? "error" : "ready");
     });
     return () => { cancelled = true; };
   }, []);
@@ -16904,6 +16954,8 @@ This will remove the account from GapTrack administration and persist the deleti
         onClose={()=>setWizardOpen(false)}
         lang={lang}
         templates={templates}
+        catalogStatus={catalogStatus}
+        currentSession={currentSession}
         currentRowsCount={rows.length}
         onImportTemplate={handleImportTemplate}
         canImportTemplates={isPremiumTeamUser}
@@ -16937,9 +16989,6 @@ This will remove the account from GapTrack administration and persist the deleti
             createdAt: new Date().toISOString(),
             ...sessionBase,
             templateId: undefined,
-            frameworkVersion: undefined,
-            frameworkCatalogId: undefined,
-            frameworkCatalogRevision: undefined,
           };
           const base = seedRowsFrom(rows);
           return createSessionFromRows(s, base);
