@@ -5725,10 +5725,20 @@ function CreateAuditWizard({
   const available = templates.filter((template) => template.frameworkId.toLowerCase() === frameworkId.toLowerCase());
   const selected = available.find((template) => template.id === templateId) || available[0];
   const sourceReady = Boolean(frameworkId && selected?.rows.length);
+  const fieldPrefix = React.useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const [validationAttempt, setValidationAttempt] = useState<{ step: number } | null>(null);
+
+  useEffect(() => {
+    if (open && validationAttempt?.step === step) {
+      dialogRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [open, step, validationAttempt]);
 
   useEffect(() => {
     if (!open) return;
     setStep(0);
+    setValidationAttempt(null);
     setFrameworkName("");
     setTemplateId("");
     setAuditDate((prev) => prev || defaultAuditDate());
@@ -5738,11 +5748,40 @@ function CreateAuditWizard({
 
   if (!open) return null;
 
+  const fields = {
+    name: { valid: Boolean(name.trim()), label: lang === "fr" ? "Nom de l’audit" : "Audit name" },
+    organization: { valid: Boolean(organization.trim()), label: lang === "fr" ? "Organisation auditée" : "Audited organization" },
+    auditDate: { valid: Boolean(auditDate), label: lang === "fr" ? "Date de l’audit" : "Audit date" },
+    auditor: { valid: Boolean(auditor.trim()), label: lang === "fr" ? "Auditeur / Responsable mission" : "Auditor / engagement lead" },
+    framework: { valid: Boolean(frameworkId), label: lang === "fr" ? "Nom du référentiel" : "Framework name" },
+    checklist: { valid: !frameworkId || sourceReady, label: lang === "fr" ? "Grille d’audit" : "Audit checklist" },
+    scope: { valid: Boolean(scope.trim()), label: lang === "fr" ? "Périmètre audité" : "Audit scope" },
+    objectives: { valid: Boolean(objectives.trim()), label: lang === "fr" ? "Objectifs de l’audit" : "Audit objectives" },
+  };
+  type RequiredField = keyof typeof fields;
+  const isInvalid = (field: RequiredField) => validationAttempt?.step === step && !fields[field].valid;
+  const fieldId = (field: RequiredField) => `${fieldPrefix}-${field}`;
+  const validationProps = (field: RequiredField) => ({
+    id: fieldId(field),
+    "aria-invalid": isInvalid(field) || undefined,
+    "aria-describedby": isInvalid(field) ? `${fieldId(field)}-error` : undefined,
+  });
+  const requiredLabel = (field: RequiredField) => (
+    <label htmlFor={fieldId(field)} className="mb-1 block text-xs text-muted-foreground">
+      {fields[field].label} <span aria-hidden="true">*</span>
+    </label>
+  );
+  const fieldError = (field: RequiredField) => isInvalid(field) && (
+    <p id={`${fieldId(field)}-error`} className="mt-1 text-sm text-destructive" role="alert">
+      {field === "checklist"
+        ? (lang === "fr" ? "Importez une grille JSON ou XLSX." : "Import a JSON or XLSX checklist.")
+        : (lang === "fr" ? "Ce champ est obligatoire." : "This field is required.")}
+    </p>
+  );
   const stepValid = [
-    Boolean(name.trim() && organization.trim() && auditDate && auditor.trim()),
+    fields.name.valid && fields.organization.valid && fields.auditDate.valid && fields.auditor.valid,
     sourceReady,
-    Boolean(scope.trim() && objectives.trim()),
-    Boolean(name.trim() && organization.trim() && auditDate && sourceReady),
+    fields.scope.valid && fields.objectives.valid,
   ];
 
   const steps = [
@@ -5764,37 +5803,21 @@ function CreateAuditWizard({
     },
   ];
 
-  const explainMissing = () => {
-    if (step === 0) {
-      toast.error(lang === "fr" ? "Renseignez au minimum le nom, l’organisation, l’auditeur et la date." : "Fill at least the name, organization, auditor and date.");
-      return;
-    }
-    if (step === 1) {
-      toast.error(!frameworkId
-        ? (lang === "fr" ? "Renseignez le nom du référentiel." : "Enter the framework name.")
-        : (lang === "fr" ? "Importez une grille JSON ou XLSX." : "Import a JSON or XLSX checklist."));
-      return;
-    }
-    if (step === 2) {
-      toast.error(lang === "fr" ? "Renseignez le périmètre et les objectifs pour cadrer l’audit." : "Fill the scope and objectives to frame the audit.");
-    }
-  };
-
-  const goNext = () => {
-    if (!stepValid[step]) {
-      explainMissing();
-      return;
-    }
-    setStep((s) => Math.min(s + 1, steps.length - 1));
+  const goToStep = (target: number) => {
+    if (busy) return;
+    const invalidStep = target > step ? stepValid.slice(0, target).indexOf(false) : -1;
+    setValidationAttempt(invalidStep < 0 ? null : { step: invalidStep });
+    setStep(invalidStep < 0 ? target : invalidStep);
   };
 
   const createAudit = async () => {
-    if (!stepValid[3] || !stepValid[2]) {
-      explainMissing();
+    if (busy) return;
+    const invalidStep = stepValid.indexOf(false);
+    if (invalidStep >= 0) {
+      setStep(invalidStep);
+      setValidationAttempt({ step: invalidStep });
       return;
     }
-    if (busy) return;
-
     if (!selected) return;
 
     setBusy(true);
@@ -5825,8 +5848,8 @@ function CreateAuditWizard({
   };
 
   return (
-    <div className="modal-overlay no-print" role="dialog" aria-modal="true" onClick={() => { if (!busy) onClose(); }}>
-      <div className="modal wizard-modal onboarding-wizard" onClick={e=>e.stopPropagation()}>
+    <div ref={dialogRef} className="modal-overlay no-print" role="dialog" aria-modal="true" onClick={() => { if (!busy) onClose(); }}>
+      <div className="modal wizard-modal onboarding-wizard [&_[aria-invalid=true]]:border-destructive" onClick={e=>e.stopPropagation()}>
         <header className="flex items-start justify-between gap-4">
           <div>
             <div className="text-sm font-medium text-sky-700 dark:text-sky-300">
@@ -5848,14 +5871,13 @@ function CreateAuditWizard({
           <div className="mb-5 grid gap-2 md:grid-cols-4">
             {steps.map((s, index) => {
               const active = step === index;
-              const done = index < step || stepValid[index];
+              const done = index < steps.length - 1 && stepValid[index];
               return (
                 <button
                   key={s.title}
                   type="button"
-                  onClick={() => {
-                    if (index <= step || steps.slice(0, index).every((_, i) => stepValid[i])) setStep(index);
-                  }}
+                  onClick={() => goToStep(index)}
+                  disabled={busy}
                   className={`rounded-xl border p-3 text-left transition ${active ? "border-sky-500 bg-sky-500/10" : done ? "border-emerald-500/30 bg-emerald-500/5" : "border-border bg-background/40"}`}
                 >
                   <div className="flex items-center gap-2">
@@ -5870,34 +5892,48 @@ function CreateAuditWizard({
             })}
           </div>
 
+          {step < 3 && (
+            <p className="mb-3 text-xs text-muted-foreground">
+              {lang === "fr" ? "* Champ obligatoire" : "* Required field"}
+            </p>
+          )}
+
           {step === 0 && (
             <div className="wizard-grid">
               <div className="sm:col-span-2">
-                <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Nom de l'audit" : "Audit name"}</div>
-                <Input value={name} onChange={(e)=>setName(e.target.value)} placeholder={lang === "fr" ? "Ex: Audit SSI 2026 - Siège" : "e.g., Security audit 2026 - HQ"} />
+                {requiredLabel("name")}
+                <Input {...validationProps("name")} required value={name} onChange={(e)=>setName(e.target.value)} placeholder={lang === "fr" ? "Ex: Audit SSI 2026 - Siège" : "e.g., Security audit 2026 - HQ"} />
+                {fieldError("name")}
               </div>
 
               <div>
-                <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Organisation auditée" : "Audited organization"}</div>
+                {requiredLabel("organization")}
                 <Input
+                  {...validationProps("organization")}
+                  required
                   value={organization}
                   onChange={(e)=>setOrganization(e.target.value)}
                   placeholder={lang==='fr' ? "Ex: PME Martin" : "e.g., Martin SMB"}
                 />
+                {fieldError("organization")}
               </div>
 
               <div>
-                <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Date de l'audit" : "Audit date"}</div>
-                <Input type="date" value={auditDate} onChange={(e)=>setAuditDate(e.target.value)} />
+                {requiredLabel("auditDate")}
+                <Input {...validationProps("auditDate")} required type="date" value={auditDate} onChange={(e)=>setAuditDate(e.target.value)} />
+                {fieldError("auditDate")}
               </div>
 
               <div>
-                <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Auditeur / Responsable mission" : "Auditor / engagement lead"}</div>
+                {requiredLabel("auditor")}
                 <Input
+                  {...validationProps("auditor")}
+                  required
                   value={auditor}
                   onChange={(e)=>setAuditor(e.target.value)}
                   placeholder={lang==='fr' ? "Nom, fonction, cabinet" : "Name, role, firm"}
                 />
+                {fieldError("auditor")}
               </div>
 
               <div>
@@ -5930,9 +5966,10 @@ function CreateAuditWizard({
             <div className="grid gap-4">
               <div className="wizard-grid">
                 <div>
-                  <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Référentiel" : "Framework"}</div>
+                  {requiredLabel("framework")}
                   <Input
-                    aria-label={lang === "fr" ? "Nom du référentiel" : "Framework name"}
+                    {...validationProps("framework")}
+                    required
                     value={frameworkName}
                     disabled={busy}
                     onChange={(event) => {
@@ -5941,6 +5978,7 @@ function CreateAuditWizard({
                     }}
                     placeholder={lang === "fr" ? "Ex. Référentiel SSI interne" : "e.g. Internal security framework"}
                   />
+                  {fieldError("framework")}
                 </div>
 
                 <div>
@@ -5959,7 +5997,7 @@ function CreateAuditWizard({
               </div>
 
               <div className="rounded-xl border p-4">
-                <div className="mb-3 font-medium">{lang === "fr" ? "Grille d’audit" : "Audit checklist"}</div>
+                <div className="mb-3 font-medium">{fields.checklist.label} <span aria-hidden="true">*</span></div>
                 <p className="mb-3 text-sm text-muted-foreground">
                   {lang === "fr"
                     ? "Importez votre grille JSON ou XLSX. Pour un XLSX, utilisez la première feuille avec les en-têtes Référence, Domaine, Impact et Description."
@@ -5989,7 +6027,7 @@ function CreateAuditWizard({
                         }
                       }}
                     />
-                    <Button type="button" size="sm" variant="outline" disabled={busy || !frameworkId} onClick={(event) => {
+                    <Button {...validationProps("checklist")} type="button" size="sm" variant="outline" disabled={busy || !frameworkId} onClick={(event) => {
                       event.currentTarget.parentElement?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
                     }}>
                       <Paperclip className="mr-2 h-4 w-4" />
@@ -6002,6 +6040,7 @@ function CreateAuditWizard({
                   </Button>
                 </div>
 
+                {frameworkId && fieldError("checklist")}
                 {selected && (
                   <div className="mt-3 space-y-2">
                     <Select value={selected.id} onValueChange={setTemplateId}>
@@ -6026,25 +6065,31 @@ function CreateAuditWizard({
           {step === 2 && (
             <div className="grid gap-4">
               <div>
-                <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Périmètre audité" : "Audit scope"}</div>
+                {requiredLabel("scope")}
                 <textarea
+                  {...validationProps("scope")}
+                  required
                   value={scope}
                   onChange={(e)=>setScope(e.target.value)}
                   rows={4}
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   placeholder={lang==='fr' ? "Ex: SI interne, applications critiques, postes utilisateurs, prestataires IT, site de Paris..." : "e.g., internal IS, critical apps, endpoints, IT providers, Paris site..."}
                 />
+                {fieldError("scope")}
               </div>
 
               <div>
-                <div className="text-xs text-muted-foreground mb-1">{lang==='fr' ? "Objectifs de l'audit" : "Audit objectives"}</div>
+                {requiredLabel("objectives")}
                 <textarea
+                  {...validationProps("objectives")}
+                  required
                   value={objectives}
                   onChange={(e)=>setObjectives(e.target.value)}
                   rows={4}
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   placeholder={lang==='fr' ? "Ex: mesurer la maturité SSI, prioriser les écarts impact 3, préparer un plan d’action vérifiable..." : "e.g., measure security maturity, prioritize impact-3 gaps, prepare a verifiable action plan..."}
                 />
+                {fieldError("objectives")}
               </div>
 
               <div>
@@ -6122,16 +6167,16 @@ function CreateAuditWizard({
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose} disabled={busy}>{lang==='fr' ? "Annuler" : "Cancel"}</Button>
             {step > 0 && (
-              <Button variant="outline" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={busy}>
+              <Button variant="outline" onClick={() => goToStep(step - 1)} disabled={busy}>
                 {lang === "fr" ? "Retour" : "Back"}
               </Button>
             )}
             {step < steps.length - 1 ? (
-              <Button onClick={goNext} disabled={busy}>
+              <Button onClick={() => goToStep(step + 1)} disabled={busy}>
                 {lang === "fr" ? "Continuer" : "Continue"}
               </Button>
             ) : (
-              <Button onClick={() => { void createAudit(); }} disabled={!stepValid[3] || !stepValid[2] || busy}>
+              <Button onClick={() => { void createAudit(); }} disabled={busy}>
                 {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
                 {busy ? (lang === "fr" ? "Création…" : "Creating…") : (lang==='fr' ? "Créer l’audit" : "Create audit")}
               </Button>
