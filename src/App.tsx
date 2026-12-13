@@ -155,6 +155,14 @@ function calculateAssessmentMetrics(rows: ControlItem[]): AssessmentMetrics {
   };
 }
 
+function formatMaturityPercent(percent: number, max: number): string {
+  return max > 0 ? `${percent}%` : "—";
+}
+
+function formatMaturityPoints(points: number, max: number): string {
+  return max > 0 ? `${points} / ${max}` : "—";
+}
+
 function assessmentCoverageNotice(metrics: AssessmentMetrics, lang: "fr" | "en"): string {
   if (metrics.maturityControls === 0) {
     return lang === "fr"
@@ -2789,7 +2797,7 @@ async function saveSearchableAuditReportPDF({
   autoTable(doc, {
     startY: ((doc as any).lastAutoTable?.finalY || 72) + 8,
     head: [[lang === "fr" ? "Maturité évaluée" : "Assessed maturity", lang === "fr" ? "Taux d’évaluation" : "Assessment coverage", lang === "fr" ? "Écarts critiques" : "Critical gaps", lang === "fr" ? "Preuves validées" : "Validated evidence"]],
-    body: [[`${globalPercent}%\n${level}\n${global} / ${globalMax} pts`, `${assessmentMetrics.evaluatedControls} / ${assessmentMetrics.totalControls}\n${assessmentMetrics.evaluationPercent}%`, `${criticalGaps.length}\nImpact 3`, `${evidenceValidatedControls}\n${allEvidenceCount} preuve(s)`]],
+    body: [[globalMax > 0 ? `${globalPercent}%\n${level}\n${global} / ${globalMax} pts` : `—\n${level}`, `${assessmentMetrics.evaluatedControls} / ${assessmentMetrics.totalControls}\n${assessmentMetrics.evaluationPercent}%`, `${criticalGaps.length}\nImpact 3`, `${evidenceValidatedControls}\n${allEvidenceCount} preuve(s)`]],
     styles: { font: "helvetica", fontSize: 9, cellPadding: 3, lineColor: [226, 232, 240], lineWidth: 0.15, valign: "top" },
     headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255] },
     margin: { left: 14, right: 14 },
@@ -2840,7 +2848,7 @@ async function saveSearchableAuditReportPDF({
     body: domains
       .slice()
       .sort((a, b) => a.domain.localeCompare(b.domain, lang === "fr" ? "fr" : "en"))
-      .map((d) => [d.domain, d.maturityCount ? `${d.percent}%\n${maturityLabel(d.percent, lang)}` : (lang === "fr" ? "Non calculable" : "Not available"), `${d.evaluated} / ${d.count}\n${d.evaluationPercent}%`, `${d.points} / ${d.max}`, d.gaps, d.criticalGaps, d.missingProof]),
+      .map((d) => [d.domain, d.maturityCount ? `${d.percent}%\n${maturityLabel(d.percent, lang)}` : (lang === "fr" ? "Non calculable" : "Not available"), `${d.evaluated} / ${d.count}\n${d.evaluationPercent}%`, formatMaturityPoints(d.points, d.max), d.gaps, d.criticalGaps, d.missingProof]),
     styles: { font: "helvetica", fontSize: 8, cellPadding: 2, lineColor: [226, 232, 240], lineWidth: 0.15, overflow: "linebreak", valign: "top" },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
     columnStyles: { 0: { cellWidth: 48 }, 1: { cellWidth: 27 }, 2: { cellWidth: 25 }, 3: { cellWidth: 22 }, 4: { cellWidth: 17 }, 5: { cellWidth: 19 }, 6: { cellWidth: 24 } },
@@ -2855,7 +2863,7 @@ async function saveSearchableAuditReportPDF({
   autoTable(doc, {
     startY: 25,
     head: [[lang === "fr" ? "Domaine prioritaire" : "Priority domain", "%", lang === "fr" ? "Écarts" : "Gaps", "Impact 3"]],
-    body: topDomains.map((d) => [d.domain, `${d.percent}%`, d.gaps, d.criticalGaps]),
+    body: topDomains.map((d) => [d.domain, formatMaturityPercent(d.percent, d.max), d.gaps, d.criticalGaps]),
     styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2, lineColor: [226, 232, 240], lineWidth: 0.15 },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
     margin: { left: 14, right: 14 },
@@ -2875,7 +2883,16 @@ async function saveSearchableAuditReportPDF({
     ]),
     styles: { font: "helvetica", fontSize: 7.5, cellPadding: 1.8, lineColor: [226, 232, 240], lineWidth: 0.15, overflow: "linebreak", valign: "top" },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
-    columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 35 }, 2: { cellWidth: 15, halign: "center" }, 3: { cellWidth: 23 }, 4: { cellWidth: 23 }, 5: { cellWidth: 25 }, 6: { cellWidth: 66 } },
+    // Let AutoTable fit the action text to the remaining page width after margins.
+    columnStyles: {
+      0: { cellWidth: 14 },
+      1: { cellWidth: 30 },
+      2: { cellWidth: 15, halign: "center" },
+      3: { cellWidth: 21 },
+      4: { cellWidth: 23 },
+      5: { cellWidth: 25 },
+      6: { cellWidth: "auto" },
+    },
     margin: { left: 14, right: 14 },
   });
 
@@ -11621,7 +11638,7 @@ return (
               {lang === "fr" ? "Comprendre le niveau de maturité" : "Understand maturity level"}
             </div>
             <div className="text-sm text-muted-foreground">
-              {level} • {agg.globalPercent}% · {lang === "fr" ? "évaluation" : "assessment"} {assessmentMetrics.evaluationPercent}%
+              {level} • {formatMaturityPercent(agg.globalPercent, agg.globalMax)} · {lang === "fr" ? "évaluation" : "assessment"} {assessmentMetrics.evaluationPercent}%
             </div>
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -11648,11 +11665,11 @@ return (
             <CardContent className="p-4">
               <div className="text-sm text-muted-foreground">{t.globalScore}</div>
               <div className="mt-2 flex items-end justify-between gap-3">
-                <div className="text-4xl font-bold tabular-nums">{agg.globalPercent}%</div>
+                <div className="text-4xl font-bold tabular-nums">{formatMaturityPercent(agg.globalPercent, agg.globalMax)}</div>
                 <Badge className="bg-primary text-primary-foreground border-0">{level}</Badge>
               </div>
               <div className="mt-2 text-xs text-muted-foreground tabular-nums">
-                {agg.global} / {agg.globalMax} {lang === "fr" ? "points" : "pts"} · {assessmentMetrics.maturityControls} {lang === "fr" ? "contrôle(s) évalué(s) applicable(s)" : "assessed applicable control(s)"}
+                {agg.globalMax > 0 && `${agg.global} / ${agg.globalMax} ${lang === "fr" ? "points" : "pts"} · `}{assessmentMetrics.maturityControls} {lang === "fr" ? "contrôle(s) évalué(s) applicable(s)" : "assessed applicable control(s)"}
               </div>
             </CardContent>
           </Card>
@@ -11714,11 +11731,13 @@ return (
                     : `Assessment coverage (${assessmentMetrics.evaluationPercent}%) remains separate from the maturity score.`}
                 </div>
               </div>
-              <div className="text-2xl font-bold tabular-nums">{agg.globalPercent}%</div>
+              <div className="text-2xl font-bold tabular-nums">{formatMaturityPercent(agg.globalPercent, agg.globalMax)}</div>
             </div>
-            <div className="mt-4 h-4 w-full rounded-full bg-muted border border-border/40 overflow-hidden">
-              <div className="h-full rounded-full bg-primary" style={{ width: `${clampPct(agg.globalPercent)}%` }} />
-            </div>
+            {agg.globalMax > 0 && (
+              <div className="mt-4 h-4 w-full rounded-full bg-muted border border-border/40 overflow-hidden">
+                <div className="h-full rounded-full bg-primary" style={{ width: `${clampPct(agg.globalPercent)}%` }} />
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -11891,7 +11910,7 @@ return (
                                   <span className="font-medium" title={d.domain}>{d.domain}</span>
                                 )}
                                 <span className="text-xs text-muted-foreground">
-                                  {d.points}/{d.max} {lang === "fr" ? "points évalués" : "assessed pts"} • {d.count} {lang === "fr" ? "contrôles au total" : "total controls"}
+                                  {d.max > 0 && `${d.points}/${d.max} ${lang === "fr" ? "points évalués" : "assessed pts"} • `}{d.count} {lang === "fr" ? "contrôles au total" : "total controls"}
                                 </span>
                               </div>
                             </td>
@@ -11943,7 +11962,7 @@ return (
                               </div>
                             </td>
 
-                            <td className="p-2 text-right tabular-nums font-medium">{d.points} / {d.max}</td>
+                            <td className="p-2 text-right tabular-nums font-medium">{formatMaturityPoints(d.points, d.max)}</td>
                             <td className="p-2 text-right tabular-nums">{d.count}</td>
                           </tr>
                         );
@@ -13319,8 +13338,8 @@ function PrintExecutive({
         <div className="mt-6 report-grid report-grid-4">
           <div className="report-card">
             <div className="report-kpi-label">{t.globalScore}</div>
-            <div className="report-kpi-value tabular-nums">{agg.globalPercent}%</div>
-            <div className="report-kpi-note">{level} · {agg.global} / {agg.globalMax} {lang === "fr" ? "points" : "pts"}</div>
+            <div className="report-kpi-value tabular-nums">{formatMaturityPercent(agg.globalPercent, agg.globalMax)}</div>
+            <div className="report-kpi-note">{level}{agg.globalMax > 0 && ` · ${agg.global} / ${agg.globalMax} ${lang === "fr" ? "points" : "pts"}`}</div>
           </div>
           <div className="report-card">
             <div className="report-kpi-label">{lang === "fr" ? "Contrôles évalués" : "Assessed controls"}</div>
@@ -13362,7 +13381,7 @@ function PrintExecutive({
           </div>
         )}
 
-        <div className={(agg.globalPercent <= 20 || criticalGaps.length > 0) ? "report-callout report-callout-warning" : "report-callout"}>
+        <div className={((agg.globalMax > 0 && agg.globalPercent <= 20) || criticalGaps.length > 0) ? "report-callout report-callout-warning" : "report-callout"}>
           <div className="report-section-kicker">{lang === "fr" ? "Synthèse exécutive" : "Executive summary"}</div>
           <div>{reportConclusion}</div>
           <ul className="report-list">
@@ -13460,7 +13479,7 @@ function PrintExecutive({
                     <span className="report-muted report-small">{d.maturityCount ? maturityLabel(d.percent, lang) : (lang === "fr" ? "Non calculable" : "Not available")}</span>
                   </td>
                   <td className="text-right tabular-nums"><strong>{d.evaluationPercent}%</strong><br /><span className="report-muted report-small">{d.evaluated} / {d.count}</span></td>
-                  <td className="text-right tabular-nums">{d.points} / {d.max}</td>
+                  <td className="text-right tabular-nums">{formatMaturityPoints(d.points, d.max)}</td>
                   <td className="text-right tabular-nums">{d.gaps}</td>
                   <td className="text-right tabular-nums">{d.criticalGaps}</td>
                   <td className="text-right tabular-nums">{d.missingProof}</td>
@@ -13479,12 +13498,12 @@ function PrintExecutive({
           <div className="report-card">
             <div className="report-section-kicker">{lang === "fr" ? "Domaines prioritaires" : "Priority domains"}</div>
             <table className="report-table-compact">
-              <thead><tr><th>{t.domain}</th><th className="text-right">%</th><th className="text-right">{lang === "fr" ? "Écarts" : "Gaps"}</th><th className="text-right">P3</th></tr></thead>
+              <thead><tr><th>{t.domain}</th><th className="text-right">%</th><th className="text-right">{lang === "fr" ? "Écarts" : "Gaps"}</th><th className="text-right">Impact 3</th></tr></thead>
               <tbody>
                 {topDomains.map((d) => (
                   <tr key={d.domain}>
                     <td>{d.domain}</td>
-                    <td className="text-right tabular-nums">{d.percent}%</td>
+                    <td className="text-right tabular-nums">{formatMaturityPercent(d.percent, d.max)}</td>
                     <td className="text-right tabular-nums">{d.gaps}</td>
                     <td className="text-right tabular-nums">{d.criticalGaps}</td>
                   </tr>
@@ -15072,26 +15091,6 @@ This will remove the account from GapTrack administration and persist the deleti
   useEffect(() => { activeSessionIdRef.current = activeSessionId; }, [activeSessionId]);
   useEffect(() => { langRef.current = lang; }, [lang]);
 
-  useEffect(() => {
-    if (!currentSession || isAuditLoading || auditLoadError) return;
-    if (autoOpenedWizardForSessionRef.current === currentSession.id) return;
-
-    const auditIsReady = Boolean(
-      currentSession.organization?.trim() &&
-      currentSession.auditDate &&
-      currentSession.auditor?.trim() &&
-      normalizeSessionFrameworkId(currentSession.frameworkId) &&
-      currentSession.scope?.trim() &&
-      currentSession.objectives?.trim() &&
-      rows.length > 0
-    );
-
-    if (!auditIsReady) {
-      autoOpenedWizardForSessionRef.current = currentSession.id;
-      setWizardOpen(true);
-    }
-  }, [auditLoadError, currentSession, isAuditLoading, rows.length]);
-
   const cloneForHistory = React.useCallback(<T,>(value: T): T => {
     return JSON.parse(JSON.stringify(value ?? null));
   }, []);
@@ -15626,6 +15625,9 @@ This will remove the account from GapTrack administration and persist the deleti
         { ...sample[1], impact: 2, realized: 0 },
       ]);
       console.assert(balancedMetrics.maturityPercent === 50, "weighted assessed maturity");
+      const excluded = calculateAssessmentMetrics([{ ...sample[0], realized: -1 }]);
+      console.assert(excluded.evaluationPercent === 100 && formatMaturityPercent(excluded.maturityPercent, excluded.maturityMax) === "—", "N/A counts toward coverage only");
+      console.assert(formatMaturityPercent(0, 3) === "0%", "zero maturity is a real score");
     } catch (e) {
       console.warn("Self-tests failed", e);
     }
@@ -15713,6 +15715,15 @@ This will remove the account from GapTrack administration and persist the deleti
       auditLogRef.current.length === 0
     );
   }, []);
+  // Only the empty first session needs onboarding. Existing audits may have incomplete metadata.
+  useEffect(() => {
+    if (isAuditLoading || auditLoadError || !currentSession || currentSession.id !== activeSessionId) return;
+    if (sessions.length !== 1 || rows.length !== 0 || !isPristineBootstrapAudit(currentSession)) return;
+    if (autoOpenedWizardForSessionRef.current === currentSession.id) return;
+    autoOpenedWizardForSessionRef.current = currentSession.id;
+    setWizardOpen(true);
+  }, [activeSessionId, auditLoadError, currentSession, isAuditLoading, isPristineBootstrapAudit, rows.length, sessions.length]);
+
 
   const activatePersistedAudit = React.useCallback((sessionId: string, snapshot: SnapshotPayload) => {
     snapshotCacheRef.current.set(sessionId, normalizeSnapshotPayload(snapshot));
