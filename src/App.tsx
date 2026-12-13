@@ -2810,7 +2810,7 @@ async function saveSearchableAuditReportPDF({
     body: domains
       .slice()
       .sort((a, b) => a.domain.localeCompare(b.domain, lang === "fr" ? "fr" : "en"))
-      .map((d) => [d.domain, d.maturityCount ? `${d.percent}%\n${maturityLabel(d.percent, lang)}` : "—", `${d.evaluated} / ${d.count}\n${d.evaluationPercent}%`, `${d.points} / ${d.max}`, d.gaps, d.criticalGaps, d.missingProof]),
+      .map((d) => [d.domain, d.maturityCount ? `${d.percent}%\n${maturityLabel(d.percent, lang)}` : (lang === "fr" ? "Non calculable" : "Not available"), `${d.evaluated} / ${d.count}\n${d.evaluationPercent}%`, `${d.points} / ${d.max}`, d.gaps, d.criticalGaps, d.missingProof]),
     styles: { font: "helvetica", fontSize: 8, cellPadding: 2, lineColor: [226, 232, 240], lineWidth: 0.15, overflow: "linebreak", valign: "top" },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
     columnStyles: { 0: { cellWidth: 48 }, 1: { cellWidth: 27 }, 2: { cellWidth: 25 }, 3: { cellWidth: 22 }, 4: { cellWidth: 17 }, 5: { cellWidth: 19 }, 6: { cellWidth: 24 } },
@@ -11321,7 +11321,6 @@ function DashboardView({
       max: number;
       count: number;
       evaluatedCount: number;
-      maturityCount: number;
       realizedCount: number;
       validatedProofCount: number;
     }> = {};
@@ -11332,7 +11331,6 @@ function DashboardView({
         max: 0,
         count: 0,
         evaluatedCount: 0,
-        maturityCount: 0,
         realizedCount: 0,
         validatedProofCount: 0,
       });
@@ -11345,7 +11343,6 @@ function DashboardView({
       if (!isApplicableForMaturity(r.realized)) continue;
 
       rec.max += r.impact;
-      rec.maturityCount += 1;
       rec.points += r.impact * controlStatusScore(r.realized);
 
       if (isImplementedStatus(r.realized)) {
@@ -11361,6 +11358,7 @@ function DashboardView({
       points: v.points,
       max: v.max,
       count: v.count,
+      evaluatedCount: v.evaluatedCount,
       realizedCount: v.realizedCount,
       validatedProofCount: v.validatedProofCount,
       percent: v.max > 0 ? roundPct((v.points / v.max) * 100) : 0,
@@ -11388,15 +11386,9 @@ function DashboardView({
   const level = assessmentMetrics.maturityControls > 0
     ? maturityLabel(agg.globalPercent, lang)
     : (lang === "fr" ? "Non calculable" : "Not available");
-  // The radar is always rendered. If an audit has no rows yet, these four
-  // neutral axes keep the figure visible instead of replacing it with an
-  // empty-state message. Real audit domains take over as soon as they exist.
-  const emptyRadarDomains = lang === "fr"
-    ? ["Organisation", "Personnes", "Physique", "Technologie"]
-    : ["Organization", "People", "Physical", "Technology"];
-  const radarData = agg.arr.length > 0
-    ? agg.arr.map((d) => ({ domain: d.domain, value: d.percent }))
-    : emptyRadarDomains.map((domain) => ({ domain, value: 0 }));
+  const radarData = agg.arr
+    .filter((d) => d.max > 0)
+    .map((d) => ({ domain: d.domain, value: d.percent }));
 
   const maturityTone = React.useCallback((p: number) => {
     if (p <= 20) return "border-rose-500/30 text-rose-700 dark:text-rose-200 bg-rose-500/10";
@@ -11546,7 +11538,7 @@ function DashboardView({
       };
     });
 
-    const criticalDomains = [...domainRows]
+    const criticalDomains = domainRows.filter((d) => d.gaps > 0 && d.max > 0)
       .sort((a, b) =>
         (b.criticalGaps - a.criticalGaps) ||
         (b.gaps - a.gaps) ||
@@ -11692,7 +11684,7 @@ return (
             </CardHeader>
             <CardContent>
               {dashboardOps.criticalDomains.length === 0 ? (
-                <div className="text-sm text-muted-foreground">{lang === "fr" ? "Aucun domaine à afficher." : "No domain to display."}</div>
+                <div className="text-sm text-muted-foreground">{lang === "fr" ? "Aucun écart constaté dans les domaines évalués." : "No gaps found in assessed domains."}</div>
               ) : (
                 <div className="space-y-2">
                   {dashboardOps.criticalDomains.map((d) => (
@@ -11807,8 +11799,8 @@ return (
                   <thead className={"sticky top-0 z-10 bg-background/70 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border/40 dark:border-white/5 " + (dashStuck ? "shadow-sm shadow-black/20 dark:shadow-black/40" : "")}>
                     <tr className="text-xs uppercase tracking-wide text-muted-foreground">
                       <th className="p-2 text-left w-[27%]">{t.domain}</th>
-                      <th className="p-2 text-left w-[25%]">{lang === "fr" ? "Maturité évaluée" : "Assessed maturity"}</th>
                       <th className="p-2 text-left w-[16%]">{lang === "fr" ? "Évaluation" : "Assessment"}</th>
+                      <th className="p-2 text-left w-[25%]">{lang === "fr" ? "Maturité évaluée" : "Assessed maturity"}</th>
                       <th className="p-2 text-left w-[20%]">{lang === "fr" ? "Preuve" : "Evidence"}</th>
                       <th className="p-2 text-right w-[7%]">{lang === "fr" ? "Score" : "Score"}</th>
                       <th className="p-2 text-right w-[5%]">{lang === "fr" ? "Ctrl." : "Ctrls"}</th>
@@ -11816,7 +11808,7 @@ return (
                   </thead>
                   <tbody>
                     {[...agg.arr]
-                      .sort((a, b) => a.percent - b.percent || a.domain.localeCompare(b.domain, lang === "fr" ? "fr" : "en"))
+                      .sort((a, b) => Number(b.max > 0) - Number(a.max > 0) || a.percent - b.percent || a.domain.localeCompare(b.domain, lang === "fr" ? "fr" : "en"))
                       .map((d, idx) => {
                         const pctClamped = clampPct(d.percent);
                         const proofPctClamped = clampPct(d.proofPercent);
@@ -11870,17 +11862,23 @@ return (
                             </td>
 
                             <td className="p-2 align-top">
-                              <div className="flex items-center gap-3">
-                                <Badge variant="outline" className={"font-semibold " + maturityTone(d.percent)}>
-                                  {maturityLabel(d.percent, lang)}
-                                </Badge>
-                                <div className="ml-auto flex min-w-[180px] items-center gap-2">
-                                  <span className="tabular-nums font-semibold min-w-[46px] text-right">{d.percent}%</span>
-                                  <div className="h-2 flex-1 rounded bg-muted border border-border/40">
-                                    <div className="h-2 rounded bg-primary" style={{ width: `${pctClamped}%` }} />
+                              {d.max > 0 ? (
+                                <div className="flex items-center gap-3">
+                                  <Badge variant="outline" className={"font-semibold " + maturityTone(d.percent)}>
+                                    {maturityLabel(d.percent, lang)}
+                                  </Badge>
+                                  <div className="ml-auto flex min-w-[180px] items-center gap-2">
+                                    <span className="tabular-nums font-semibold min-w-[46px] text-right">{d.percent}%</span>
+                                    <div className="h-2 flex-1 rounded bg-muted border border-border/40">
+                                      <div className="h-2 rounded bg-primary" style={{ width: `${pctClamped}%` }} />
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
+                              ) : (
+                                <Badge variant="outline" className="text-muted-foreground">
+                                  {lang === "fr" ? "Non calculable" : "Not available"}
+                                </Badge>
+                              )}
                             </td>
 
                             <td className="p-2 align-top">
@@ -11981,10 +11979,15 @@ return (
               <CardHeader>
                 <CardTitle>{t.maturityRadar}</CardTitle>
                 <p className="text-sm text-muted-foreground">
-                  {lang === "fr" ? "Tous les domaines restent visibles sur la figure, y compris à 0 %." : "Every domain remains visible on the figure, including at 0%."}
+                  {lang === "fr" ? "Le radar affiche les domaines qui ont au moins un contrôle applicable évalué." : "The radar shows domains with at least one assessed, applicable control."}
                 </p>
               </CardHeader>
               <CardContent>
+                {radarData.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    {lang === "fr" ? "Aucune maturité par domaine calculable." : "No domain maturity scores available."}
+                  </p>
+                ) : (
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <RadarChart data={radarData} outerRadius="72%">
@@ -12002,6 +12005,7 @@ return (
                     </RadarChart>
                   </ResponsiveContainer>
                 </div>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -13405,7 +13409,9 @@ function PrintExecutive({
                   <td><strong>{d.domain}</strong><br /><span className="report-muted report-small">{d.count} {lang === "fr" ? "contrôle(s)" : "control(s)"}</span></td>
                   <td className="text-right tabular-nums">
                     <strong>{d.maturityCount ? `${d.percent}%` : "—"}</strong>
-                    <div className="report-maturity-track"><div className="report-maturity-fill" style={{ width: `${pctClamped}%` }} /></div>
+                    {d.maturityCount > 0 && (
+                      <div className="report-maturity-track"><div className="report-maturity-fill" style={{ width: `${pctClamped}%` }} /></div>
+                    )}
                     <span className="report-muted report-small">{d.maturityCount ? maturityLabel(d.percent, lang) : (lang === "fr" ? "Non calculable" : "Not available")}</span>
                   </td>
                   <td className="text-right tabular-nums"><strong>{d.evaluationPercent}%</strong><br /><span className="report-muted report-small">{d.evaluated} / {d.count}</span></td>
