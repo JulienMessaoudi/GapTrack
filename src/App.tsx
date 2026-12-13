@@ -2854,7 +2854,7 @@ async function saveSearchableAuditReportPDF({
 
   autoTable(doc, {
     startY: 25,
-    head: [[lang === "fr" ? "Domaine prioritaire" : "Priority domain", "%", lang === "fr" ? "Écarts" : "Gaps", "P3"]],
+    head: [[lang === "fr" ? "Domaine prioritaire" : "Priority domain", "%", lang === "fr" ? "Écarts" : "Gaps", "Impact 3"]],
     body: topDomains.map((d) => [d.domain, `${d.percent}%`, d.gaps, d.criticalGaps]),
     styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2, lineColor: [226, 232, 240], lineWidth: 0.15 },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
