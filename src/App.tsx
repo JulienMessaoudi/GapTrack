@@ -778,15 +778,49 @@ function auditTypeLabel(value: AuditType | undefined, lang: LangKey): string {
   return "Initial audit";
 }
 
+const AUDIT_TIME_ZONE = "Europe/Paris";
+const auditDayFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: AUDIT_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function auditDayISO(value = new Date()): string {
+  const parts = auditDayFormatter.formatToParts(value);
+  const component = (type: "year" | "month" | "day") => parts.find((part) => part.type === type)?.value;
+  return `${component("year")}-${component("month")}-${component("day")}`;
+}
+
+function parseAuditCalendarDate(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
+}
+
+function formatAuditCalendarDate(value: string, lang: LangKey): string {
+  const date = parseAuditCalendarDate(value);
+  return date ? date.toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US", {
+    timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric",
+  }) : value;
+}
+
+function formatAuditTimestamp(value: string | Date, lang: LangKey, dateOnly = false): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "—";
+  const locale = lang === "fr" ? "fr-FR" : "en-US";
+  const options = { timeZone: AUDIT_TIME_ZONE, day: "2-digit", month: "2-digit", year: "numeric" } as const;
+  return dateOnly
+    ? date.toLocaleDateString(locale, options)
+    : date.toLocaleString(locale, { ...options, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
 function defaultAuditDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return auditDayISO();
 }
 
 function formatAuditDate(value: string | undefined, lang: LangKey): string {
-  if (!value) return lang === "fr" ? "Date non renseignée" : "Date not set";
-  const d = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US");
+  return value ? formatAuditCalendarDate(value, lang) : (lang === "fr" ? "Date non renseignée" : "Date not set");
 }
 
 function auditProfileCompletion(session: Session | null | undefined): { done: number; total: number; missing: string[] } {
@@ -1484,7 +1518,7 @@ function exportAuditLogCSV(entries: AuditLogEntry[], lang: LangKey) {
   const lines = [
     header.map(esc).join(delimiter),
     ...entries.map((e) => [
-      new Date(e.at).toLocaleString(lang === "fr" ? "fr-FR" : "en-US"),
+      formatAuditTimestamp(e.at, lang),
       e.actor,
       e.actorEmail || "",
       auditLogActionLabel(e.action, lang),
@@ -1497,7 +1531,7 @@ function exportAuditLogCSV(entries: AuditLogEntry[], lang: LangKey) {
       e.details || "",
     ].map(esc).join(delimiter)),
   ];
-  downloadBlob(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), `gaptrack-journal-${new Date().toISOString().slice(0, 10)}.csv`);
+  downloadBlob(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), `gaptrack-journal-${auditDayISO()}.csv`);
 }
 
 function normalizeEvidenceStatus(value: any): EvidenceStatus | null {
@@ -1719,9 +1753,8 @@ function normalizeRuleText(value: string): string {
 }
 
 function addDaysISO(days: number, base = new Date()): string {
-  const d = new Date(base);
-  d.setHours(12, 0, 0, 0);
-  d.setDate(d.getDate() + days);
+  const d = new Date(`${auditDayISO(base)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
@@ -1982,23 +2015,20 @@ function priorityWeight(priority?: PlanAction["priority"]): number {
   return 9;
 }
 
-function daysUntilISO(due?: string): number | null {
-  if (!due) return null;
-  const d = new Date(`${due}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.floor((d.getTime() - today.getTime()) / 86400000);
+function daysUntilISO(due?: string, today = auditDayISO()): number | null {
+  const d = due ? parseAuditCalendarDate(due) : null;
+  if (!d) return null;
+  return (d.getTime() - Date.parse(`${today}T00:00:00Z`)) / 86400000;
 }
 
 function formatDueHuman(due: string | undefined, lang: LangKey): string {
   const days = daysUntilISO(due);
-  if (days === null) return lang === "fr" ? "À planifier" : "To schedule";
+  if (!due || days === null) return lang === "fr" ? "À planifier" : "To schedule";
   if (days < 0) return lang === "fr" ? `En retard de ${Math.abs(days)} j` : `${Math.abs(days)}d overdue`;
   if (days === 0) return lang === "fr" ? "Aujourd’hui" : "Today";
   if (days === 1) return lang === "fr" ? "Demain" : "Tomorrow";
   if (days <= 7) return lang === "fr" ? `Dans ${days} j` : `In ${days}d`;
-  return due ?? (lang === "fr" ? "À planifier" : "To schedule");
+  return formatAuditCalendarDate(due, lang);
 }
 
 function weeklyFocusForControl(row: ControlItem, lang: LangKey): WeeklyFocus {
@@ -2310,7 +2340,7 @@ function reportPlanSummary(plan: PlanAction | undefined, lang: LangKey): string 
   if (!plan || !hasAnyPlanFields(plan)) return lang === "fr" ? "Plan à compléter" : "Action plan to complete";
   const lines = [
     plan.owner ? `${lang === "fr" ? "Responsable" : "Owner"}: ${plan.owner}` : "",
-    plan.due ? `${lang === "fr" ? "Échéance" : "Due"}: ${formatDueHuman(plan.due, lang)} (${plan.due})` : "",
+    plan.due ? `${lang === "fr" ? "Échéance" : "Due"}: ${formatAuditCalendarDate(plan.due, lang)}` : "",
     plan.priority ? `${lang === "fr" ? "Priorité" : "Priority"}: ${reportPriorityLabel(plan.priority, lang)}` : "",
     plan.comment ? reportShortText(plan.comment, "", 520) : "",
   ].filter(Boolean);
@@ -2324,7 +2354,7 @@ function safeExportFilename(value: string, lang: LangKey): string {
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80) || (lang === "fr" ? "rapport-audit" : "audit-report");
-  return `${base}-${new Date().toISOString().slice(0, 10)}`;
+  return `${base}-${auditDayISO()}`;
 }
 
 // ==================
@@ -2336,7 +2366,7 @@ function pdfText(value: unknown, fallback = "—"): string {
 }
 
 function pdfDateStamp(lang: LangKey): string {
-  return lang === "fr" ? new Date().toLocaleString("fr-FR") : new Date().toLocaleString("en-GB");
+  return formatAuditTimestamp(new Date(), lang);
 }
 
 declare global {
@@ -5741,7 +5771,7 @@ function CreateAuditWizard({
     setValidationAttempt(null);
     setFrameworkName("");
     setTemplateId("");
-    setAuditDate((prev) => prev || defaultAuditDate());
+    setAuditDate(defaultAuditDate());
     setAuditor((prev) => prev || currentEvidenceActor());
     setName((prev) => prev.trim() ? prev : `Audit SSI ${defaultAuditDate()}`);
   }, [open]);
@@ -6579,12 +6609,7 @@ function TeamCommentsPanel({
                 <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                   <span className="truncate font-medium text-foreground">{author}</span>
                   <span className="shrink-0">
-                    {new Date(comment.createdAt).toLocaleString(lang === "fr" ? "fr-FR" : "en-US", {
-                      day: "2-digit",
-                      month: "2-digit",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatAuditTimestamp(comment.createdAt, lang)}
                   </span>
                 </div>
                 <div className="mt-1 whitespace-pre-wrap break-words text-sm">{comment.body}</div>
@@ -6882,13 +6907,7 @@ function TeamDiscussionView({
                           {message.authorEmail && !mine ? <span className="truncate">{message.authorEmail}</span> : null}
                           <span aria-hidden="true">•</span>
                           <time dateTime={message.createdAt}>
-                            {new Date(message.createdAt).toLocaleString(locale, {
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                            {formatAuditTimestamp(message.createdAt, lang)}
                           </time>
                         </div>
                         <div className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</div>
@@ -7009,7 +7028,6 @@ function MyWorkView({
     );
   }
 
-  const locale = lang === "fr" ? "fr-FR" : "en-US";
   const sessionById = new Map<string, Session>(sessions.map((session) => [session.id, session] as const));
 
   const kindMeta = (item: MyWorkItem) => {
@@ -7095,10 +7113,10 @@ function MyWorkView({
                       ? (lang === "fr" ? "Contrôle" : "Control")
                       : "";
                 const dueLabel = item.dueOn
-                  ? new Date(`${item.dueOn}T00:00:00`).toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" })
+                  ? formatAuditCalendarDate(item.dueOn, lang)
                   : "";
                 const createdLabel = item.createdAt
-                  ? new Date(item.createdAt).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+                  ? formatAuditTimestamp(item.createdAt, lang)
                   : "";
 
                 return (
@@ -8125,7 +8143,7 @@ function SettingsProfileView({
   const accountCreatedAt = activeUser.createdAt;
   const accountLastLoginAt = activeUser.lastLoginAt || null;
   const accountIsActive = activeUser.active !== false;
-  const exportDate = () => new Date().toISOString().slice(0, 10);
+  const exportDate = () => auditDayISO();
 
   function exportAccountPrivacyData() {
     if (privacyAction) return;
@@ -10122,7 +10140,7 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
 								  {ev.note ? (lang === "fr" ? "Note" : "Note") : ev.filename}
 								</span>
 								<span className="text-xs text-muted-foreground">
-								  {new Date(ev.addedAt).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US")}
+								  {formatAuditTimestamp(ev.addedAt, lang, true)}
 								</span>
 							  </li>
 							))}
@@ -10410,7 +10428,9 @@ function WeeklyPriorityView({
                     <div className="rounded-xl border p-3">
                       <div className="text-xs text-muted-foreground">{lang === "fr" ? "Échéance proposée" : "Suggested due date"}</div>
                       <div className="font-medium">{dueHuman}</div>
-                      {plan?.due ? <div className="text-xs text-muted-foreground">{plan.due}</div> : null}
+                      {plan?.due && dueHuman !== formatAuditCalendarDate(plan.due, lang) && (
+                        <div className="text-xs text-muted-foreground">{formatAuditCalendarDate(plan.due, lang)}</div>
+                      )}
                     </div>
                     <div className="rounded-xl border p-3">
                       <div className="text-xs text-muted-foreground">{lang === "fr" ? "Effort estimé" : "Estimated effort"}</div>
@@ -10519,23 +10539,8 @@ function PlanView({
     return Boolean(owner || assigneeUserId || due || comment || p.priority);
   }, []);
 
-  const today0 = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
-
-  const parseDue = (s?: string) => {
-    if (!s) return null;
-    const d = new Date(`${s}T00:00:00`);
-    return Number.isNaN(d.getTime()) ? null : d;
-  };
-
-  const daysFromToday = (due?: string) => {
-    const d = parseDue(due);
-    if (!d) return null;
-    return Math.floor((d.getTime() - today0.getTime()) / 86400000);
-  };
+  const today = auditDayISO();
+  const daysFromToday = (due?: string) => daysUntilISO(due, today);
 
   const prioRank = (p?: PlanAction["priority"] | string) => {
     if (p === "high") return 1;    // P1
@@ -10570,12 +10575,7 @@ function PlanView({
     return "border-muted-foreground/30 text-muted-foreground bg-muted/20";
   };
 
-  const formatDateShort = (due?: string) => {
-    if (!due) return "—";
-    const d = parseDue(due);
-    if (!d) return due;
-    return d.toLocaleDateString(lang === "fr" ? "fr-FR" : "en-GB", { day: "2-digit", month: "2-digit", year: "2-digit" });
-  };
+  const formatDateShort = (due?: string) => due ? formatAuditCalendarDate(due, lang) : "—";
 
   const dueClass = (due?: string) => {
     const df = daysFromToday(due);
@@ -10696,7 +10696,7 @@ function PlanView({
     proofStatusFor,
     search,
     hasAnyPlan,
-    today0,
+    today,
   ]);
 
   useEffect(() => {
@@ -12574,10 +12574,10 @@ function AuditLogView({ entries, lang, onExport, onClear, canClear, canExport = 
 
   const evidenceEvents = entries.filter((e) => e.entityType === "evidence" || e.action.startsWith("evidence_")).length;
   const validationEvents = entries.filter((e) => e.action === "evidence_validated" || e.action === "evidence_refused").length;
+  const today = auditDayISO();
   const todayEvents = entries.filter((e) => {
-    const d = new Date(e.at);
-    const today = new Date();
-    return d.toDateString() === today.toDateString();
+    const date = new Date(e.at);
+    return !Number.isNaN(date.getTime()) && auditDayISO(date) === today;
   }).length;
 
   const filtered = entries.filter((e) => {
@@ -12668,7 +12668,7 @@ function AuditLogView({ entries, lang, onExport, onClear, canClear, canExport = 
                       )}
                     </div>
                     <div className="shrink-0 text-xs text-muted-foreground md:text-right">
-                      <div className="flex items-center gap-1 md:justify-end"><Clock3 className="h-3.5 w-3.5" />{new Date(e.at).toLocaleString(lang === "fr" ? "fr-FR" : "en-US")}</div>
+                      <div className="flex items-center gap-1 md:justify-end"><Clock3 className="h-3.5 w-3.5" />{formatAuditTimestamp(e.at, lang)}</div>
                       <div>{e.actor}{e.actorEmail ? ` · ${e.actorEmail}` : ""}</div>
                     </div>
                   </div>
@@ -13034,7 +13034,7 @@ function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, p
                     <div className="min-w-0">
                       <div className="font-medium truncate">{it.filename}</div>
                       <div className="text-xs text-muted-foreground">
-                        {new Date(it.addedAt).toLocaleString()} • {Math.round(it.size/1024)} KB • {evidenceStorageLabel(it, lang)}
+                        {formatAuditTimestamp(it.addedAt, lang)} • {Math.round(it.size/1024)} KB • {evidenceStorageLabel(it, lang)}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {lang === "fr" ? "Ajoutée par" : "Added by"} {it.addedBy || (lang === "fr" ? "Utilisateur local" : "Local user")}
@@ -13047,7 +13047,7 @@ function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, p
                         <div className="text-xs text-muted-foreground">
                           {it.reviewStatus === "refused"
                             ? (lang === "fr" ? "Refusée par" : "Rejected by")
-                            : (lang === "fr" ? "Validée par" : "Validated by")} {it.reviewedBy || "—"} • {new Date(it.reviewedAt).toLocaleString()}
+                            : (lang === "fr" ? "Validée par" : "Validated by")} {it.reviewedBy || "—"} • {formatAuditTimestamp(it.reviewedAt, lang)}
                         </div>
                       )}
                       {it.reviewComment && (
@@ -13294,7 +13294,7 @@ function PrintExecutive({
           </div>
           <div className="text-right report-small report-muted">
             <strong>{lang === "fr" ? "Généré le" : "Generated on"}</strong><br />
-            {new Date().toLocaleString(lang === "fr" ? "fr-FR" : "en-US")}<br />
+            {formatAuditTimestamp(new Date(), lang)}<br />
             {lang === "fr" ? "Livrable exécutif" : "Executive deliverable"}
           </div>
         </div>
@@ -13643,7 +13643,7 @@ function PrintExecutive({
       </section>
 
       <div className="report-footer">
-        GapTrack · {sessionName} · {sessionFrameworkLabel(session, lang)} · {new Date().toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US")}
+        GapTrack · {sessionName} · {sessionFrameworkLabel(session, lang)} · {formatAuditTimestamp(new Date(), lang, true)}
       </div>
     </div>
   );
