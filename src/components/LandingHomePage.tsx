@@ -379,7 +379,7 @@ export function LandingHomePage({
       </header>
 
       <div key={page} className="gth-route-panel">
-        {page === "confidentialite" ? <PrivacyPage /> : page === "mentions-legales" ? <LegalNoticePage /> : page === "cgu" ? <TermsPage /> : page === "apropos" ? <AboutPage /> : page === "securite" ? <SecurityPage /> : <HomePage onAccess={onAccess} openPage={openPage} />}
+        {page === "confidentialite" ? <PrivacyPage /> : page === "mentions-legales" ? <LegalNoticePage /> : page === "cgu" ? <TermsPage /> : page === "apropos" ? <AboutPage /> : page === "securite" ? <SecurityPage /> : <HomePage openPage={openPage} />}
       </div>
 
       <footer className="gth-footer" aria-label="Pied de page GapTrack">
@@ -411,11 +411,11 @@ export function LandingHomePage({
   );
 }
 
+const FREE_SIGNUP_URL = "/login?mode=signup";
+
 function HomePage({
-  onAccess,
   openPage,
 }: {
-  onAccess: (plan?: SubscriptionPlan) => void;
   openPage: (page: LandingPageView) => void;
 }) {
   const isCompactViewport = useMediaQuery("(max-width: 820px)");
@@ -434,7 +434,7 @@ function HomePage({
           <h1>Logiciel d’audit SSI pour centraliser <br />vos preuves, écarts <br /><span>et plans d’action</span></h1>
 
           <div className="gth-hero-actions" style={{ marginTop: 24 }}>
-            <a className="gth-primary" href="/login" onClick={(event) => handleSeoLinkClick(event, () => onAccess("free"))}>
+            <a className="gth-primary" href={FREE_SIGNUP_URL}>
               Essayer gratuitement
               <ArrowRight aria-hidden="true" />
             </a>
@@ -469,7 +469,6 @@ function HomePage({
       </section>
 
       <PricingSection
-        onSelectPlan={onAccess}
         onRequestPremium={(plan) => {
           window.location.href = buildContactFormUrl({ type: "premium", plan, source: `Landing page GapTrack - ${plan === "premium_solo" ? "Premium Solo" : "Premium Team"}` });
         }}
@@ -481,7 +480,7 @@ function HomePage({
 }
 
 
-function PricingSection({ onSelectPlan, onRequestPremium }: { onSelectPlan: (plan: SubscriptionPlan) => void; onRequestPremium: (plan: PremiumPlan) => void }) {
+function PricingSection({ onRequestPremium }: { onRequestPremium: (plan: PremiumPlan) => void }) {
   const plans: Array<{
     key: SubscriptionPlan;
     label: string;
@@ -576,8 +575,8 @@ function PricingSection({ onSelectPlan, onRequestPremium }: { onSelectPlan: (pla
               {plan.reassurance ? <div className="gth-premium-reassurance" aria-label={`Réassurances ${plan.label}`}>{plan.reassurance.map((item) => <span key={item}><ShieldCheck aria-hidden="true" />{item}</span>)}</div> : null}
               <a
                 className={plan.highlighted ? "gth-primary" : "gth-secondary"}
-                href={requestedPlan ? buildContactFormUrl({ type: "premium", plan: requestedPlan, source: `Landing page GapTrack - ${plan.label}` }) : "/login"}
-                onClick={(event) => handleSeoLinkClick(event, () => requestedPlan ? onRequestPremium(requestedPlan) : onSelectPlan("free"))}
+                href={requestedPlan ? buildContactFormUrl({ type: "premium", plan: requestedPlan, source: `Landing page GapTrack - ${plan.label}` }) : FREE_SIGNUP_URL}
+                onClick={requestedPlan ? (event) => handleSeoLinkClick(event, () => onRequestPremium(requestedPlan)) : undefined}
               >
                 {plan.cta}{requestedPlan ? <Mail aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
               </a>
