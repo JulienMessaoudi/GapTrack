@@ -1692,7 +1692,7 @@ const I18N = {
 	syncing: "Saved locally · Syncing…",
 	localOnly: "Local mode",
 	syncedShort: "Audit synced",
-	syncError: "Saved locally · Sync unavailable",
+	syncError: "Audit sync failed",
 	retrySync: "Retry",
 	savedShort: "Saved",
 	saveError: "Local save error",
@@ -1701,7 +1701,13 @@ const I18N = {
 };
 
 type LangKey = keyof typeof I18N;
-type SaveState = "saving" | "local_saved" | "syncing" | "saved" | "sync_error" | "local_only" | "error";
+type SaveState = "saving" | "local_saved" | "syncing" | "saved" | "sync_error" | "sync_denied" | "local_only" | "error";
+
+function syncFailureState(error: unknown): SaveState {
+  const failure = error as { code?: string; message?: string } | null;
+  return failure?.code === "42501" || failure?.message?.startsWith("PREMIUM_TEAM_REQUIRED_")
+    ? "sync_denied" : "sync_error";
+}
 
 function saveStateLabel(saveState: SaveState, lang: LangKey): string {
   const t = I18N[lang];
@@ -1709,18 +1715,22 @@ function saveStateLabel(saveState: SaveState, lang: LangKey): string {
   if (saveState === "local_saved") return t.localSaved;
   if (saveState === "syncing") return t.syncing;
   if (saveState === "local_only") return t.localOnly;
+  if (saveState === "sync_denied") return lang === "fr" ? "Sauvegarde refusée · Vérifiez vos droits" : "Save denied · Check permissions";
   if (saveState === "sync_error") return t.syncError;
   if (saveState === "error") return t.saveError;
   return t.syncedShort;
 }
 
 function saveStateTitle(saveState: SaveState, lang: LangKey): string {
+  if (saveState === "sync_denied") return lang === "fr"
+    ? "Le serveur a refusé la sauvegarde. Gardez cet onglet ouvert et vérifiez vos droits et votre offre."
+    : "The server denied the save. Keep this tab open and check your permissions and plan.";
   if (lang === "fr") {
     if (saveState === "saving") return "Écriture dans le navigateur en cours.";
     if (saveState === "local_saved") return "La sauvegarde locale a réussi. La synchronisation serveur va démarrer.";
     if (saveState === "syncing") return "La sauvegarde locale est faite. Envoi vers le serveur en cours.";
     if (saveState === "local_only") return "Les données sont sauvegardées dans ce navigateur. Aucun backend de synchronisation n’est configuré.";
-    if (saveState === "sync_error") return "Les données sont conservées localement, mais la synchronisation serveur est indisponible.";
+    if (saveState === "sync_error") return "Synchronisation impossible. Gardez cet onglet ouvert et réessayez.";
     if (saveState === "error") return "La sauvegarde locale a échoué.";
     return "La sauvegarde locale et la synchronisation serveur sont terminées.";
   }
@@ -1728,7 +1738,7 @@ function saveStateTitle(saveState: SaveState, lang: LangKey): string {
   if (saveState === "local_saved") return "Local save succeeded. Server sync is about to start.";
   if (saveState === "syncing") return "Local save is done. Server sync is in progress.";
   if (saveState === "local_only") return "Data is saved in this browser. No backend sync is configured.";
-  if (saveState === "sync_error") return "Data is saved locally, but server sync is unavailable.";
+  if (saveState === "sync_error") return "Sync failed. Keep this tab open and retry.";
   if (saveState === "error") return "Local save failed.";
   return "Local save and server sync are complete.";
 }
@@ -7623,7 +7633,7 @@ function Toolbar({
   const saveIndicatorClass =
     saveState === "error"
       ? "border-destructive/40 text-destructive"
-      : saveState === "sync_error"
+      : saveState === "sync_error" || saveState === "sync_denied"
         ? "border-amber-500/40 text-amber-700 dark:text-amber-300"
         : saveState === "local_only"
           ? "border-sky-500/40 text-sky-700 dark:text-sky-300"
@@ -7786,7 +7796,7 @@ function Toolbar({
           >
             {saveState === "saving" || saveState === "syncing" ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : saveState === "sync_error" || saveState === "error" ? (
+            ) : saveState === "sync_error" || saveState === "sync_denied" || saveState === "error" ? (
               <AlertCircle className="h-3.5 w-3.5" />
             ) : saveState === "local_only" ? (
               <Info className="h-3.5 w-3.5" />
@@ -7794,7 +7804,7 @@ function Toolbar({
               <CheckCircle2 className="h-3.5 w-3.5" />
             )}
             <span>{saveStateLabel(saveState, lang)}</span>
-            {saveState === "sync_error" && onRetrySync && (
+            {(saveState === "sync_error" || saveState === "sync_denied") && onRetrySync && (
               <Button
                 type="button"
                 size="sm"
@@ -15290,7 +15300,7 @@ This will remove the account from GapTrack administration and persist the deleti
       navigate("home", true);
     } catch (error) {
       console.error("Unable to save audit before logout.", error);
-      setSaveState("sync_error");
+      setSaveState(syncFailureState(error));
       toast.error(lang === "fr" ? "Déconnexion annulée : l’audit n’a pas pu être sauvegardé." : "Sign-out cancelled: the audit could not be saved.");
     } finally {
       setIsAuditMutating(false);
@@ -15555,7 +15565,7 @@ This will remove the account from GapTrack administration and persist the deleti
         console.error("Backend sync error:", e);
 
         if (saveSeqRef.current === saveSeq && activeSessionIdRef.current === sessionId) {
-          setSaveState("sync_error");
+          setSaveState(syncFailureState(e));
         }
       }
     }, 650);
@@ -15601,8 +15611,9 @@ This will remove the account from GapTrack administration and persist the deleti
       toast.success(lang === "fr" ? "Synchronisation réussie." : "Sync completed.");
     } catch (e) {
       console.error("Manual backend sync error:", e);
-      setSaveState("sync_error");
-      toast.error(lang === "fr" ? "Synchronisation serveur indisponible." : "Server sync unavailable.");
+      const failure = syncFailureState(e);
+      setSaveState(failure);
+      toast.error(saveStateTitle(failure, lang));
     }
   }, [activeSessionId, auditLoadError, lang, persistentSnapshot, pushToBackend]);
 
@@ -16016,7 +16027,7 @@ This will remove the account from GapTrack administration and persist the deleti
       resetHistory();
     } catch (error) {
       console.error("Unable to flush audit before switching.", error);
-      setSaveState("sync_error");
+      setSaveState(syncFailureState(error));
       toast.error(lang === "fr" ? "Changement annulé : l’audit actuel n’a pas pu être sauvegardé." : "Switch cancelled: the current audit could not be saved.");
     } finally {
       setIsAuditMutating(false);
