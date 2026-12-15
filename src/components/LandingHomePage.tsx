@@ -433,6 +433,16 @@ function HomePage({
 
           <h1>Logiciel d’audit SSI pour centraliser <br />vos preuves, écarts <br /><span>et plans d’action</span></h1>
 
+          <div className="gth-hero-actions" style={{ marginTop: 24 }}>
+            <a className="gth-primary" href="/login" onClick={(event) => handleSeoLinkClick(event, () => onAccess("free"))}>
+              Essayer gratuitement
+              <ArrowRight aria-hidden="true" />
+            </a>
+            <a className="gth-secondary" href="/a-propos" onClick={(event) => handleSeoLinkClick(event, () => openPage("apropos"))}>
+              En savoir plus
+            </a>
+          </div>
+
           <p className="gth-lead">
             Une expérience fluide pour piloter vos audits, suivre les actions et partager les preuves avec les bonnes personnes.
           </p>
@@ -442,16 +452,6 @@ function HomePage({
             <Benefit icon={<Target />} title="Suivez les écarts en temps réel" text="Identifiez, priorisez et résolvez plus rapidement." />
             <Benefit icon={<Users />} title="Collaborez en toute sécurité" text="Travaillez avec vos équipes et partenaires avec des accès maîtrisés." />
           </div>
-
-          <div className="gth-hero-actions">
-            <a className="gth-primary" href="/login" onClick={(event) => handleSeoLinkClick(event, () => onAccess("free"))}>
-              Découvrir gratuitement
-              <ArrowRight aria-hidden="true" />
-            </a>
-            <a className="gth-secondary" href="/a-propos" onClick={(event) => handleSeoLinkClick(event, () => openPage("apropos"))}>
-              En savoir plus
-            </a>
-          </div>
         </div>
 
         {!isCompactViewport ? <DashboardMock variant="hero" /> : null}
@@ -460,11 +460,11 @@ function HomePage({
 
       <section className="gth-features-section gth-reveal" id="gth-features">
         <h2>Une plateforme complète pour votre conformité</h2>
-        <div className="gth-feature-grid">
-          <Feature icon={<Layers />} title="Votre référentiel, votre audit" text="Renseignez le nom du référentiel, importez votre propre grille au format JSON ou XLSX, puis pilotez l’audit dans GapTrack." />
-          <Feature icon={<FileText />} title="Gestion des écarts" text="Identifiez les écarts, évaluez leur impact et suivez leur résolution." />
-          <Feature icon={<ClipboardCheck />} title="Plans d’action" text="Définissez, assignez et suivez vos actions correctives." />
-          <Feature icon={<BarChart3 />} title="Reporting & KPIs" text="Visualisez vos indicateurs clés et générez des rapports." />
+        <div className="gth-feature-grid" style={{ gridAutoRows: "1fr" }}>
+          <Feature icon={<Layers />} title="Votre référentiel" text="Importez votre grille d’audit au format XLSX ou JSON." />
+          <Feature icon={<FileText />} title="Gestion des écarts" text="Évaluez les écarts et suivez leur résolution." />
+          <Feature icon={<ClipboardCheck />} title="Plans d’action" text="Assignez et suivez vos actions correctives." />
+          <Feature icon={<BarChart3 />} title="Reporting & KPIs" text="Suivez vos indicateurs et créez vos rapports." />
         </div>
       </section>
 
