@@ -99,7 +99,7 @@ const GAPTRACK_FAQS = [
   },
   {
     question: "Quelle est la différence entre Free, Premium Solo et Premium Team ?",
-    answer: "Free permet de découvrir GapTrack pendant 7 jours avec un audit, un utilisateur et des fichiers de preuve locaux. Premium Solo débloque l’usage professionnel individuel avec audits illimités, exports PDF/CSV et stockage cloud privé. Premium Team ajoute les utilisateurs multiples, rôles, affectations, stockage partagé, validation des preuves, journal avancé et modèles personnalisés.",
+    answer: "Free permet de découvrir GapTrack pendant 7 jours avec un audit, un utilisateur et des fichiers de preuve locaux. Premium Solo débloque l’usage professionnel individuel avec audits illimités, exports PDF/CSV et stockage cloud privé. Premium Team inclut les rôles, les affectations, le stockage partagé, la validation des preuves, le journal avancé et les modèles personnalisés. Le forfait de 99 € HT par mois couvre jusqu’à 3 utilisateurs. Chaque utilisateur supplémentaire coûte 19 € HT par mois.",
   },
   {
     question: "Comment GapTrack aide-t-il à suivre les écarts de conformité ?",
@@ -558,12 +558,13 @@ function PricingSection({ onRequestPremium }: { onRequestPremium: (plan: Premium
       key: "premium_team",
       label: "Premium Team",
       badge: "Pour collaborer",
-      price: "Sur devis",
-      period: "",
-      description: "Pour les équipes, cabinets et organisations qui veulent travailler à plusieurs avec des droits et workflows maîtrisés.",
+      price: "99 €",
+      period: "HT / mois",
+      description: "Pour les équipes et cabinets qui partagent leurs audits, attribuent les actions et valident les preuves.",
       features: [
         "Tout Premium Solo",
-        "Utilisateurs multiples",
+        "3 utilisateurs inclus",
+        "19 € HT / mois par utilisateur supplémentaire",
         "Rôles et permissions",
         "Affectation des actions",
         "Stockage cloud partagé",
@@ -571,7 +572,7 @@ function PricingSection({ onRequestPremium }: { onRequestPremium: (plan: Premium
         "Journal d’audit avancé",
       ],
       reassurance: ["Activation sans perte des données", "Espace partagé sécurisé", "Accompagnement à l’activation"],
-      cta: "Demander un devis Team",
+      cta: "Choisir Premium Team",
       highlighted: true,
     },
   ];
