@@ -1592,8 +1592,8 @@ const I18N = {
     appTitle: "Plateforme SSI - Évaluations & Tableaux de bord",
     listing: "Listing",
     dashboard: "Tableau de bord",
-    bulkDone: "Marquer les visibles conformes",
-    bulkUndone: "Marquer les visibles non conformes",
+    bulkDone: "Marquer tous les résultats conformes",
+    bulkUndone: "Marquer tous les résultats non conformes",
     search: "Rechercher...",
     domain: "Domaine",
     impact: "Impact",
@@ -1647,8 +1647,8 @@ const I18N = {
     appTitle: "Sec Platform - Assessments & Dashboards",
     listing: "Listing",
     dashboard: "Dashboard",
-    bulkDone: "Mark visible compliant",
-    bulkUndone: "Mark visible non-compliant",
+    bulkDone: "Mark all results compliant",
+    bulkUndone: "Mark all results non-compliant",
     search: "Search...",
     domain: "Domain",
     impact: "Impact",
@@ -9406,7 +9406,6 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
     return ref.includes(q) || dom.includes(q) || desc.includes(q);
   });
 
-  filteredRef.current = out;
   return out;
 }, [rows, domainFilter, impactFilter, statusFilter, evidenceFilter, proofFilter, planFilter, search, evidenceCountFor, proofStatusFor, viewMode, planStatusFor]);
 
@@ -9450,36 +9449,56 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
   
 
 
-  const selectedRow = selId
-	  ? sorted.find((r) => r.id === selId) || null
-	  : selIndex >= 0 && selIndex < sorted.length
-		? sorted[selIndex]
-		: null;
-
-
+  // Selection is global so keyboard navigation and deep links cross page boundaries.
+  const selectedIndex = selId
+    ? Math.max(0, sorted.findIndex(row => row.id === selId))
+    : selIndex >= 0 && selIndex < sorted.length ? selIndex : 0;
+  const selectedRow = sorted[selectedIndex] ?? null;
   useEffect(() => {
-	  // 1) Rien à afficher => aucune sélection
-	  if (sorted.length === 0) {
-		if (selIndex !== -1) setSelIndex(-1);
-		if (selId !== null) setSelId(null);
-		return;
-	  }
+    if (openRequest) return;
+    const nextIndex = selectedRow ? selectedIndex : -1;
+    const nextId = selectedRow?.id ?? null;
+    if (selIndex !== nextIndex) setSelIndex(nextIndex);
+    if (selId !== nextId) setSelId(nextId);
+  }, [selectedRow, selectedIndex, selId, selIndex, openRequest]);
 
-	  // 2) Si on a un selId, on recale selIndex sur l’ordre affiché (sorted)
-	  if (selId) {
-		const idx = sorted.findIndex((r) => r.id === selId);
-		if (idx !== -1) {
-		  if (selIndex !== idx) setSelIndex(idx);
-		  return;
-		}
-	  }
+  const pageSize = 50;
+  const page = Math.floor(selectedIndex / pageSize);
+  const pageCount = Math.ceil(sorted.length / pageSize);
+  const offset = page * pageSize;
+  const pageRows = sorted.slice(offset, offset + pageSize);
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(min-width: 48rem)").matches
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 48rem)");
+    const update = () => setDesktop(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
-	  // 3) Si pas de selId (ou selId plus visible), on force une sélection valide
-	  if (selIndex < 0 || selIndex >= sorted.length) {
-		setSelIndex(0);
-		setSelId(sorted[0].id);
-	  }
-  }, [sorted, selId, selIndex]);
+  const goToPage = (next: number) => {
+    const index = next * pageSize;
+    if (!sorted[index]) return;
+    setSelIndex(index);
+    setSelId(sorted[index].id);
+  };
+  const pager = pageCount > 1 && (
+    <nav aria-label={lang === "fr" ? "Pages des contrôles" : "Control pages"}
+      className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm"
+      onKeyDown={event => { if (event.key === " ") event.stopPropagation(); }}>
+      <Button type="button" size="sm" variant="outline" disabled={page === 0}
+        onClick={() => goToPage(page - 1)}>
+        {lang === "fr" ? "Page précédente" : "Previous page"}
+      </Button>
+      <span aria-live="polite">{offset + 1}–{offset + pageRows.length} / {sorted.length}</span>
+      <Button type="button" size="sm" variant="outline" disabled={page + 1 >= pageCount}
+        onClick={() => goToPage(page + 1)}>
+        {lang === "fr" ? "Page suivante" : "Next page"}
+      </Button>
+    </nav>
+  );
 
 
   
@@ -9488,7 +9507,7 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
   
   useEffect(() => {
 	  if (!selectedRow) return;
-	  const el = document.querySelector(`[data-rowid="${selectedRow.id}"]`);
+      const el = document.querySelector(`[data-rowid="${CSS.escape(selectedRow.id)}"]`);
 	  (el as HTMLElement | null)?.scrollIntoView({ block: "nearest" });
   }, [selectedRow?.id]);
 
@@ -9508,8 +9527,8 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
     if (filtersAreDefault) {
       toast.error(
         lang === "fr"
-          ? "Ajoutez d’abord un filtre ou une recherche : les actions de masse sont réservées aux contrôles visibles filtrés."
-          : "Add a filter or search first: bulk actions are restricted to filtered visible controls."
+          ? "Ajoutez d’abord un filtre ou une recherche : les actions de masse sont réservées aux contrôles filtrés."
+          : "Add a filter or search first: bulk actions are restricted to filtered controls."
       );
       return;
     }
@@ -9519,8 +9538,8 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
       : (lang === "fr" ? "non conformes" : "non-compliant");
 
     const confirmMessage = lang === "fr"
-      ? `Vous allez marquer ${targets.length} contrôle(s) visible(s) comme ${targetLabel}. Cette action s’applique uniquement aux filtres actifs. Continuer ?`
-      : `You are about to mark ${targets.length} visible control(s) as ${targetLabel}. This only applies to the active filters. Continue?`;
+      ? `Vous allez marquer ${targets.length} contrôle(s) filtré(s), toutes pages confondues, comme ${targetLabel}. Cette action s’applique uniquement aux filtres actifs. Continuer ?`
+      : `You are about to mark ${targets.length} filtered control(s) across all pages as ${targetLabel}. This only applies to the active filters. Continue?`;
 
     const confirmed = await appDialog.confirm({
       title: lang === "fr" ? "Confirmer l’action de masse" : "Confirm bulk action",
@@ -9537,8 +9556,8 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
 
     toast.success(
       lang === "fr"
-        ? `${targets.length} contrôle(s) visible(s) marqué(s) ${targetLabel}.`
-        : `${targets.length} visible control(s) marked ${targetLabel}.`,
+        ? `${targets.length} contrôle(s) filtré(s), toutes pages confondues, marqué(s) ${targetLabel}.`
+        : `${targets.length} filtered control(s) across all pages marked ${targetLabel}.`,
       {
         action: {
           label: lang === "fr" ? "Annuler" : "Undo",
@@ -9726,7 +9745,7 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
                 title={
                   filtersAreDefault
                     ? (lang === "fr" ? "Activez un filtre ou une recherche avant une action de masse." : "Apply a filter or search before using a bulk action.")
-                    : (lang === "fr" ? `${sorted.length} contrôle(s) visible(s) seront concernés.` : `${sorted.length} visible control(s) will be affected.`)
+                    : (lang === "fr" ? `${sorted.length} contrôle(s) filtré(s), toutes pages confondues, seront concernés.` : `${sorted.length} filtered control(s) across all pages will be affected.`)
                 }
               >
                 {t.bulkDone}
@@ -9739,7 +9758,7 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
                 title={
                   filtersAreDefault
                     ? (lang === "fr" ? "Activez un filtre ou une recherche avant une action de masse." : "Apply a filter or search before using a bulk action.")
-                    : (lang === "fr" ? `${sorted.length} contrôle(s) visible(s) seront concernés.` : `${sorted.length} visible control(s) will be affected.`)
+                    : (lang === "fr" ? `${sorted.length} contrôle(s) filtré(s), toutes pages confondues, seront concernés.` : `${sorted.length} filtered control(s) across all pages will be affected.`)
                 }
               >
                 {t.bulkUndone}
@@ -9747,7 +9766,7 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
               <div className="basis-full text-xs text-muted-foreground">
                 {filtersAreDefault
                   ? (lang === "fr" ? "Actions de masse désactivées tant qu’aucun filtre ou recherche n’est actif." : "Bulk actions are disabled until a filter or search is active.")
-                  : (lang === "fr" ? `Action de masse limitée aux ${sorted.length} contrôle(s) visibles.` : `Bulk action limited to the ${sorted.length} visible control(s).`)}
+                  : (lang === "fr" ? `Action de masse limitée aux ${sorted.length} contrôle(s) filtré(s), toutes pages confondues.` : `Bulk action limited to the ${sorted.length} filtered control(s) across all pages.`)}
               </div>
             </div>
           </div>
@@ -9759,12 +9778,15 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
 		  {/* Table / mobile cards (2/3) */}
 		  <div className="lg:col-span-2 rounded-2xl overflow-hidden border">
             <div ref={listingSentinelRef} className="h-px" />
-            <div className="md:hidden p-3 space-y-2">
+            {pager}
+            {!desktop ? (
+            <div className="p-3 space-y-2">
               {filtered.length === 0 && (
                 <div className="rounded-xl border bg-muted/20 p-4 text-center text-sm text-muted-foreground">{t.empty}</div>
               )}
-              {sorted.map((r, idx) => {
-                const isSelected = (selId ? r.id === selId : idx === selIndex);
+              {pageRows.map((r, localIndex) => {
+                const idx = offset + localIndex;
+                const isSelected = idx === selectedIndex;
                 const evidenceCount = evidenceCountFor(r.id);
                 const ps = planStatusFor(r.id);
                 return (
@@ -9830,7 +9852,8 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
                 );
               })}
             </div>
-			<div className="hidden md:block overflow-x-auto">
+            ) : (
+            <div className="overflow-x-auto">
           <table className="w-full text-sm">
 			  <thead className={"sticky top-0 z-10 bg-background/70 backdrop-blur border-b border-border/40 dark:border-white/5 " + (listingStuck ? "shadow-sm shadow-black/20 dark:shadow-black/40" : "")}>
 				<tr>
@@ -9903,8 +9926,9 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
 					<td colSpan={5} className="p-6 text-center text-muted-foreground">{t.empty}</td>
 				  </tr>
 				)}
-				{sorted.map((r, idx) => {
-				  const isSelected = (selId ? r.id === selId : idx === selIndex);
+              {pageRows.map((r, localIndex) => {
+                const idx = offset + localIndex;
+                const isSelected = idx === selectedIndex;
 				  return (
 				  <tr
 					key={r.id}
@@ -10013,7 +10037,9 @@ function ListingView({ rows, setRows, lang, onOpenEvidence, evidenceCountFor, ev
 				})}
 			  </tbody>
 			</table>
-</div>
+            </div>
+            )}
+            {pager}
 		  </div>
 
 		  {/* Panneau détail (1/3) */}
@@ -15223,13 +15249,31 @@ This will remove the account from GapTrack administration and persist the deleti
     if (!canEditAuditFlag || !sessionId || auditLoadError) return;
     cancelScheduledAutosave();
     await waitForPendingSave(sessionId);
-    setSaveState("syncing");
-    await pushToBackend(sessionId, persistentSnapshot());
+    // The loaded snapshot is cloned for editing. Compare persisted values, not
+    // object identity, and only after the previous write has been acknowledged.
+    let wrote = false;
+    while (activeSessionIdRef.current === sessionId) {
+      const current = normalizeSnapshotPayload({
+        rows: rowsRef.current,
+        evidenceMap: evidenceMapRef.current,
+        plans: plansRef.current,
+        proofStatusMap: proofStatusMapRef.current,
+        auditLog: auditLogRef.current,
+      });
+      const confirmed = snapshotCacheRef.current.get(sessionId);
+      const serialized = JSON.stringify(current);
+      if (confirmed && serialized === JSON.stringify(confirmed)) break;
+
+      setSaveState("syncing");
+      await pushToBackend(sessionId, JSON.parse(serialized));
+      wrote = true;
+      // Re-read the live refs in case another edit arrived during the write.
+    }
     if (activeSessionIdRef.current === sessionId) {
-      setLastSavedAt(Date.now());
+      if (wrote) setLastSavedAt(Date.now());
       setSaveState("saved");
     }
-  }, [canEditAuditFlag, auditLoadError, cancelScheduledAutosave, persistentSnapshot, pushToBackend, waitForPendingSave]);
+  }, [canEditAuditFlag, auditLoadError, cancelScheduledAutosave, pushToBackend, waitForPendingSave]);
 
   const logoutAfterSaving = React.useCallback(async () => {
     if (isAuditLoading || isAuditMutating || isEvidenceBusy) {
