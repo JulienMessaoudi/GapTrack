@@ -433,6 +433,16 @@ function HomePage({
 
           <h1>Logiciel d’audit SSI pour centraliser <br />vos preuves, écarts <br /><span>et plans d’action</span></h1>
 
+          <div className="gth-hero-actions" style={{ marginTop: 24 }}>
+            <a className="gth-primary" href="/login" onClick={(event) => handleSeoLinkClick(event, () => onAccess("free"))}>
+              Essayer gratuitement
+              <ArrowRight aria-hidden="true" />
+            </a>
+            <a className="gth-secondary" href="/a-propos" onClick={(event) => handleSeoLinkClick(event, () => openPage("apropos"))}>
+              En savoir plus
+            </a>
+          </div>
+
           <p className="gth-lead">
             Une expérience fluide pour piloter vos audits, suivre les actions et partager les preuves avec les bonnes personnes.
           </p>
@@ -441,16 +451,6 @@ function HomePage({
             <Benefit icon={<ShieldCheck />} title="Centralisez vos audits et preuves" text="Toutes vos données au même endroit, accessibles et traçables." />
             <Benefit icon={<Target />} title="Suivez les écarts en temps réel" text="Identifiez, priorisez et résolvez plus rapidement." />
             <Benefit icon={<Users />} title="Collaborez en toute sécurité" text="Travaillez avec vos équipes et partenaires avec des accès maîtrisés." />
-          </div>
-
-          <div className="gth-hero-actions">
-            <a className="gth-primary" href="/login" onClick={(event) => handleSeoLinkClick(event, () => onAccess("free"))}>
-              Découvrir gratuitement
-              <ArrowRight aria-hidden="true" />
-            </a>
-            <a className="gth-secondary" href="/a-propos" onClick={(event) => handleSeoLinkClick(event, () => openPage("apropos"))}>
-              En savoir plus
-            </a>
           </div>
         </div>
 
