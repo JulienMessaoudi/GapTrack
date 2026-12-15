@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { type FormEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Building2,
@@ -58,23 +58,8 @@ function premiumPlanNeed(value: string | null): string | null {
   return null;
 }
 
-function initialState(): FormState {
-  if (typeof window === "undefined") {
-    return {
-      requestType: "contact",
-      name: "",
-      email: "",
-      organization: "",
-      needs: [],
-      context: "",
-      deadline: "",
-      source: "Site GapTrack",
-      consent: false,
-      website: "",
-    };
-  }
-
-  const search = new URLSearchParams(window.location.search);
+function initialState(query = ""): FormState {
+  const search = new URLSearchParams(query);
   const requestType = safeRequestType(search.get("type"));
   const requestedPlanNeed = requestType === "premium" ? premiumPlanNeed(search.get("plan")) : null;
   return {
@@ -97,6 +82,10 @@ function isValidEmail(value: string): boolean {
 
 export default function ContactRequestPage() {
   const [form, setForm] = useState<FormState>(() => initialState());
+  // Hydrate the same markup as Astro before applying a preselected plan.
+  useLayoutEffect(() => {
+    if (window.location.search) setForm(initialState(window.location.search));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -169,7 +158,7 @@ export default function ContactRequestPage() {
       if (!data?.ok) throw new Error(data?.error || "La demande n’a pas pu être envoyée.");
 
       setSubmitted(true);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0 });
     } catch (submissionError) {
       console.error("GapTrack contact request failed", submissionError);
       setError(
@@ -202,7 +191,7 @@ export default function ContactRequestPage() {
               className="gt-contact-secondary"
               onClick={() => {
                 setSubmitted(false);
-                setForm((current) => ({ ...initialState(), email: current.email }));
+                setForm((current) => ({ ...initialState(window.location.search), email: current.email }));
                 startedAt.current = Date.now();
               }}
             >

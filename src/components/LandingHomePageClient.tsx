@@ -1,20 +1,7 @@
-import { useEffect, useState } from "react";
 import { LandingHomePage } from "./LandingHomePage";
 
 type LandingPageView = "plateforme" | "apropos" | "securite" | "confidentialite" | "mentions-legales" | "cgu";
 type SubscriptionPlan = "free" | "premium_solo" | "premium_team";
-
-function pageFromPathname(pathname: string): LandingPageView {
-  const path = String(pathname || "/").replace(/\/+$/, "") || "/";
-
-  if (path === "/a-propos") return "apropos";
-  if (path === "/securite") return "securite";
-  if (path === "/confidentialite") return "confidentialite";
-  if (path === "/mentions-legales") return "mentions-legales";
-  if (path === "/cgu") return "cgu";
-
-  return "plateforme";
-}
 
 function pathForPage(page: LandingPageView): string {
   if (page === "apropos") return "/a-propos";
@@ -30,35 +17,6 @@ export default function LandingHomePageClient({
 }: {
   initialPage?: LandingPageView;
 }) {
-  const [currentPage, setCurrentPage] = useState<LandingPageView>(() => {
-    if (initialPage) return initialPage;
-    if (typeof window === "undefined") return "plateforme";
-    return pageFromPathname(window.location.pathname);
-  });
-
-  useEffect(() => {
-    if (initialPage) {
-      setCurrentPage(initialPage);
-    }
-  }, [initialPage]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const syncFromUrl = () => {
-      setCurrentPage(pageFromPathname(window.location.pathname));
-    };
-
-    syncFromUrl();
-    window.addEventListener("popstate", syncFromUrl);
-    window.addEventListener("pageshow", syncFromUrl);
-
-    return () => {
-      window.removeEventListener("popstate", syncFromUrl);
-      window.removeEventListener("pageshow", syncFromUrl);
-    };
-  }, []);
-
   const handleAccess = (plan?: SubscriptionPlan) => {
     try {
       if (plan) {
@@ -77,13 +35,11 @@ export default function LandingHomePageClient({
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, "", nextPath);
     }
-
-    setCurrentPage(page);
   };
 
   return (
     <LandingHomePage
-      initialPage={currentPage}
+      initialPage={initialPage}
       onAccess={handleAccess}
       onNavigate={handleNavigate}
     />

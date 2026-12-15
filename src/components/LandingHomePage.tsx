@@ -70,52 +70,6 @@ function handleSeoLinkClick(event: React.MouseEvent<HTMLAnchorElement>, action: 
   action();
 }
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function scrollToLandingSection(id: string, delay = 0): void {
-  window.setTimeout(() => {
-    document.getElementById(id)?.scrollIntoView({
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-      block: "start",
-    });
-  }, delay);
-}
-
-function getInitialMediaQueryMatch(query: string): boolean {
-  return typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia(query).matches;
-}
-
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() => getInitialMediaQueryMatch(query));
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-
-    const media = window.matchMedia(query);
-    const update = () => setMatches(media.matches);
-
-    update();
-
-    if (typeof media.addEventListener === "function") {
-      media.addEventListener("change", update);
-      return () => media.removeEventListener("change", update);
-    }
-
-    media.addListener(update);
-    return () => media.removeListener(update);
-  }, [query]);
-
-  return matches;
-}
-
 function landingPageFromPathname(pathname: string): LandingPageView | null {
   const path = String(pathname || "/").replace(/\/+$/, "") || "/";
 
@@ -154,85 +108,149 @@ const GAPTRACK_FAQS = [
 ];
 
 
-function useAppleLikeLandingEffects(activePage: LandingPageView): void {
-  useEffect(() => {
-    if (typeof window === "undefined") return;
+// Use a native timeline where available. ScrollTrigger is only loaded for
+// engines without scroll timelines or the embedded app's own scroll port.
+function bindScrollProgress(root: HTMLElement) {
+  const page = root.closest(".gth-public");
+  if (page && CSS.supports("animation-timeline: scroll(root block)")) return;
+  const bar = root.querySelector<HTMLElement>(".gth-scroll-progress");
+  const visual = root.querySelector<HTMLElement>(".gth-privacy-visual");
+  if (!bar) return;
 
-    const root = document.querySelector<HTMLElement>(".gth-page");
-    if (!root) return;
-
-    const reducedMotion = prefersReducedMotion();
-    const revealElements = Array.from(root.querySelectorAll<HTMLElement>(".gth-reveal"));
-
-    if (reducedMotion || typeof IntersectionObserver === "undefined") {
-      revealElements.forEach((element) => element.classList.add("is-visible"));
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          entry.target.classList.add("is-visible");
-          observer.unobserve(entry.target);
-        });
-      },
-      {
-        root,
-        threshold: 0.14,
-        rootMargin: "0px 0px -80px 0px",
-      }
-    );
-
-    revealElements.forEach((element, index) => {
-      element.style.setProperty("--gth-reveal-delay", `${Math.min(index * 38, 260)}ms`);
-      observer.observe(element);
+  let disposed = false;
+  let release: (() => void) | undefined;
+  const render = (progress: number) => {
+    bar.style.transform = `scaleX(${progress})`;
+    visual?.style.setProperty("--gth-sheen-x", `${progress * 120 - 60}%`);
+  };
+  void Promise.all([import("gsap"), import("gsap/ScrollTrigger")]).then(([{ gsap }, { ScrollTrigger }]) => {
+    if (disposed) return;
+    gsap.registerPlugin(ScrollTrigger);
+    const trigger = ScrollTrigger.create({
+      scroller: page ? window : root,
+      start: 0,
+      end: "max",
+      onUpdate: self => render(self.progress),
+      onRefresh: self => render(self.progress),
     });
-
-    const updateScrollProgress = () => {
-      const maxScroll = Math.max(1, root.scrollHeight - root.clientHeight);
-      const pageProgress = root.scrollTop / maxScroll;
-      root.style.setProperty("--gth-page-scroll", pageProgress.toFixed(4));
-
-      const story = root.querySelector<HTMLElement>(".gth-scroll-story");
-      if (!story) return;
-
-      const storyMax = Math.max(1, story.offsetHeight - root.clientHeight);
-      const storyProgress = Math.min(1, Math.max(0, (root.scrollTop - story.offsetTop) / storyMax));
-      const stepOneOpacity = Math.max(0.62, 1 - Math.max(0, storyProgress - 0.33) * 0.9);
-      const stepTwoAlpha = 0.16 + storyProgress * 0.34;
-      const stepThreeOffset = (storyProgress - 0.55) * 18;
-
-      root.style.setProperty("--gth-story-progress", storyProgress.toFixed(4));
-      root.style.setProperty("--gth-story-rotate-y", `${-10 + storyProgress * 8}deg`);
-      root.style.setProperty("--gth-story-rotate-x", `${6 - storyProgress * 5}deg`);
-      root.style.setProperty("--gth-story-translate-y", `${42 - storyProgress * 82}px`);
-      root.style.setProperty("--gth-story-scale", `${0.88 + storyProgress * 0.13}`);
-      root.style.setProperty("--gth-story-card-y", `${28 - storyProgress * 48}px`);
-      root.style.setProperty("--gth-story-glow-opacity", `${0.25 + storyProgress * 0.55}`);
-      root.style.setProperty("--gth-story-step-one-opacity", stepOneOpacity.toFixed(3));
-      root.style.setProperty("--gth-story-step-two-alpha", stepTwoAlpha.toFixed(3));
-      root.style.setProperty("--gth-story-step-three-x", `${stepThreeOffset}px`);
+    release = () => trigger.kill();
+  }).catch(() => {
+    // A missing optional chunk must never block reading or navigation.
+    if (disposed) return;
+    const port = page ? window : root;
+    const scroller = page ? document.documentElement : root;
+    let frame = 0;
+    let range = 1;
+    const update = () => {
+      frame = 0;
+      render(Math.max(0, Math.min(1, scroller.scrollTop / range)));
     };
-
-    const updatePointerGlow = (event: PointerEvent) => {
-      const rect = root.getBoundingClientRect();
-      root.style.setProperty("--gth-cursor-x", `${event.clientX - rect.left}px`);
-      root.style.setProperty("--gth-cursor-y", `${event.clientY - rect.top}px`);
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const resize = new ResizeObserver(() => {
+      range = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+      schedule();
+    });
+    resize.observe(root);
+    resize.observe(root.querySelector(".gth-route-panel")!);
+    port.addEventListener("scroll", schedule, { passive: true });
+    release = () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      port.removeEventListener("scroll", schedule);
     };
-
-    updateScrollProgress();
-    root.addEventListener("scroll", updateScrollProgress, { passive: true });
-    root.addEventListener("pointermove", updatePointerGlow, { passive: true });
-
-    return () => {
-      observer.disconnect();
-      root.removeEventListener("scroll", updateScrollProgress);
-      root.removeEventListener("pointermove", updatePointerGlow);
-    };
-  }, [activePage]);
+  });
+  return () => {
+    disposed = true;
+    release?.();
+    bar.style.removeProperty("transform");
+    visual?.style.removeProperty("--gth-sheen-x");
+  };
 }
 
+function useAppleLikeLandingEffects(activePage: LandingPageView) {
+  const rootRef = React.useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mouse = window.matchMedia("(min-width: 821px) and (hover: hover) and (pointer: fine)");
+    const halo = root.querySelector<HTMLElement>(".gth-pointer");
+    const release = bindScrollProgress(root);
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+    const draw = () => {
+      frame = 0;
+      if (halo) halo.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    };
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      x = event.clientX;
+      y = event.clientY;
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+
+    const entrances = new Set<Animation>();
+    const loops = root.querySelectorAll<HTMLElement>(
+      ".gth-dashboard-hero, .gth-scroll-cue span, .gth-privacy-orbit, .gth-hero h1 span, .gth-about-copy h1 span"
+    );
+    let observer: IntersectionObserver | undefined;
+    const reset = () => {
+      observer?.disconnect();
+      entrances.forEach(animation => animation.cancel());
+      entrances.clear();
+      root.removeEventListener("pointermove", move);
+      cancelAnimationFrame(frame);
+      frame = 0;
+      halo?.style.removeProperty("transform");
+      loops.forEach(el => el.classList.remove("gth-paused"));
+    };
+    const setup = () => {
+      reset();
+      if (motion.matches) return;
+      if (mouse.matches) root.addEventListener("pointermove", move, { passive: true });
+      if (!("IntersectionObserver" in window)) return;
+      const below = new WeakSet<Element>();
+      observer = new IntersectionObserver((entries, io) => {
+        for (const entry of entries) {
+          const el = entry.target;
+          if (!el.classList.contains("gth-reveal")) {
+            el.classList.toggle("gth-paused", !entry.isIntersecting);
+            continue;
+          }
+          // No hidden initial state. Only animate a block entering from below.
+          if (entry.isIntersecting) {
+            if (below.has(el) && entry.boundingClientRect.top > 0) {
+              const animation = el.animate([{ opacity: 0, translate: "0 22px" }, { opacity: 1, translate: "0 0" }],
+                { duration: 420, easing: "cubic-bezier(.22,1,.36,1)" });
+              entrances.add(animation);
+              animation.onfinish = () => entrances.delete(animation);
+            }
+            io.unobserve(el);
+          } else if (entry.boundingClientRect.top > 0) below.add(el);
+        }
+      });
+      loops.forEach(el => observer?.observe(el));
+      root.querySelectorAll(".gth-reveal").forEach(el => {
+        if (!el.parentElement?.closest(".gth-reveal")) observer?.observe(el);
+      });
+    };
+    const visibility = () => root.classList.toggle("gth-hidden", document.hidden);
+    visibility();
+    setup();
+    document.addEventListener("visibilitychange", visibility);
+    motion.addEventListener("change", setup);
+    mouse.addEventListener("change", setup);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      motion.removeEventListener("change", setup);
+      mouse.removeEventListener("change", setup);
+      reset();
+      release?.();
+    };
+  }, [activePage]);
+  return rootRef;
+}
 
 function JsonLd() {
   const softwareApplicationSchema = {
@@ -318,40 +336,44 @@ export function LandingHomePage({
     };
   }, [initialPage]);
 
-  useAppleLikeLandingEffects(page);
+  const rootRef = useAppleLikeLandingEffects(page);
+  const target = React.useRef<string | null>(null);
+  const goTo = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ block: "start" });
+  };
+  React.useLayoutEffect(() => {
+    if (!target.current) return;
+    if (target.current === "top") {
+      rootRef.current?.querySelector(".gth-route-panel")?.classList.add("gth-route-enter");
+      const root = rootRef.current;
+      const port = root?.closest(".gth-public") ? window : root;
+      port?.scrollTo({ top: 0, behavior: "instant" });
+    } else {
+      goTo(target.current);
+    }
+    target.current = null;
+  }, [page, rootRef]);
 
-  const openPage = (next: LandingPageView) => {
+  const openPage = (next: LandingPageView, id = "top") => {
+    if (page === next) {
+      goTo(id);
+      return;
+    }
+    target.current = id;
     setPage(next);
     onNavigate?.(next);
-
-    scrollToLandingSection("top");
   };
-
-  const openOffers = () => {
-    if (page !== "plateforme") {
-      setPage("plateforme");
-      onNavigate?.("plateforme");
-    }
-
-    scrollToLandingSection("gth-pricing", 80);
-  };
-
-  const openFaq = () => {
-    if (page !== "plateforme") {
-      setPage("plateforme");
-      onNavigate?.("plateforme");
-    }
-
-    scrollToLandingSection("faq", 80);
-  };
+  const openOffers = () => openPage("plateforme", "gth-pricing");
+  const openFaq = () => openPage("plateforme", "faq");
 
   return (
-    <main className="gth-page">
+    <main ref={rootRef} className="gth-page">
+      <div className="gth-pointer" aria-hidden="true" />
       <div className="gth-grid-bg" />
       <div className="gth-aurora gth-aurora-one" aria-hidden="true" />
       <div className="gth-aurora gth-aurora-two" aria-hidden="true" />
       <div className="gth-scroll-progress" aria-hidden="true" />
-      <header className="gth-header gth-reveal">
+      <header className="gth-header">
         <a
           className="gth-logo gth-logo-button"
           href="/"
@@ -418,7 +440,7 @@ function HomePage({
 }: {
   openPage: (page: LandingPageView) => void;
 }) {
-  const isCompactViewport = useMediaQuery("(max-width: 820px)");
+
 
   return (
     <>
@@ -454,7 +476,7 @@ function HomePage({
           </div>
         </div>
 
-        {!isCompactViewport ? <DashboardMock variant="hero" /> : null}
+        <DashboardMock />
         <div className="gth-scroll-cue" aria-hidden="true"><span /></div>
       </section>
 
@@ -1726,7 +1748,7 @@ function Feature({ icon, title, text }: { icon: React.ReactNode; title: string; 
   );
 }
 
-function DashboardMock({ variant = "hero" }: { variant?: "hero" | "story" }) {
+function DashboardMock() {
   const navigation = [
     { label: "Listing", icon: <ClipboardCheck /> },
     { label: "Cette semaine", icon: <Lightbulb /> },
@@ -1745,7 +1767,7 @@ function DashboardMock({ variant = "hero" }: { variant?: "hero" | "story" }) {
 
   return (
     <section
-      className={`gth-dashboard gth-product-preview gth-dashboard-${variant} gth-reveal`}
+      className="gth-dashboard gth-product-preview gth-dashboard-hero"
       aria-label="Aperçu fidèle de l’interface GapTrack avec des données d’exemple"
     >
       <header className="gth-preview-toolbar">
