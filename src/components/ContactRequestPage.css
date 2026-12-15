@@ -32,13 +32,14 @@
   width: 480px;
   height: 480px;
   border-radius: 50%;
-  filter: blur(100px);
+  /* Soft edge baked into the gradient rather than a full-screen blur. */
+  transform: scale(2);
   opacity: .18;
   pointer-events: none;
 }
 
-.gt-contact-glow-one { right: -160px; top: 120px; background: #2f76ff; }
-.gt-contact-glow-two { left: -220px; bottom: -140px; background: #22d3ee; }
+.gt-contact-glow-one { right: -160px; top: 120px; background: radial-gradient(closest-side, #2f76ff 0%, #2f76ff70 48%, transparent 100%); }
+.gt-contact-glow-two { left: -220px; bottom: -140px; background: radial-gradient(closest-side, #22d3ee 0%, #22d3ee70 48%, transparent 100%); }
 
 .gt-contact-header {
   position: relative;
@@ -268,6 +269,10 @@
 .gt-contact-submit:disabled { cursor: wait; opacity: .72; }
 .gt-contact-submit svg { width: 20px; }
 .gt-contact-spinner { animation: gt-contact-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .gt-contact-spinner { animation: none; }
+  .gt-contact-page * { transition: none; }
+}
 @keyframes gt-contact-spin { to { transform: rotate(360deg); } }
 .gt-contact-form-note { margin: 13px 0 0; text-align: center; color: #667892; font-size: 11px; }
 
