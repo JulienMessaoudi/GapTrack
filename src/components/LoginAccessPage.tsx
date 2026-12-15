@@ -315,9 +315,10 @@ export function LoginAccessPage({
   const [rememberMe, setRememberMe] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authView, setAuthView] = useState<"login" | "signup">(() => {
-    const signupRequested = typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("mode") === "signup";
-    return mode === "setup" || signupRequested ? "signup" : "login";
+    if (typeof window !== "undefined" && /^\/login\/?$/.test(window.location.pathname)) {
+      return new URLSearchParams(window.location.search).get("mode") === "signup" ? "signup" : "login";
+    }
+    return mode === "setup" ? "signup" : "login";
   });
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan>(() => readSelectedPlan());
   const [confirmationEmail, setConfirmationEmail] = useState("");
