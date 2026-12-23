@@ -261,7 +261,7 @@ async function verifyFirstTotpFactor(code: string) {
 function planDescription(plan: SubscriptionPlan): string {
   if (plan === "premium_team") return "Durée illimitée, audits illimités, exports PDF/CSV, preuves cloud, validation, rôles avancés et modèles personnalisés.";
   if (plan === "premium_solo") return "Usage professionnel individuel : audits illimités, exports PDF/CSV, preuves cloud privées et accès sans limite de durée.";
-  return "Essai de 7 jours : 1 audit actif, 1 utilisateur et preuves locales. Vous pourrez ensuite passer à Premium Solo ou Premium Team sans recréer de compte.";
+  return "Essai de 14 jours : 1 audit actif, 1 utilisateur et preuves locales. Vous pourrez ensuite passer à Premium Solo ou Premium Team sans recréer de compte.";
 }
 
 function readSelectedPlan(): SubscriptionPlan {
@@ -395,7 +395,7 @@ export function LoginAccessPage({
   function requestPremiumViaForm(plan: PremiumPlan) {
     const label = plan === "premium_solo" ? "Premium Solo" : "Premium Team";
     window.location.href = buildContactFormUrl({ email: cleanEmail(email), name: name.trim(), organization: organization.trim(), source: `Page d’inscription GapTrack - ${label}`, plan });
-    toast.info(lang === "fr" ? `Le formulaire ${label} est ouvert : vous pouvez créer votre Free 7 jours en attendant l’activation.` : `The ${label} form is open: you can create your 7-day Free account while activation is pending.`);
+    toast.info(lang === "fr" ? `Le formulaire ${label} est ouvert : vous pouvez créer votre Free 14 jours en attendant l’activation.` : `The ${label} form is open: you can create your 14-day Free account while activation is pending.`);
   }
 
   function completeSupabaseAuthentication(profile: SupabaseAuthProfile, metadata: Record<string, unknown>) {
@@ -678,7 +678,7 @@ export function LoginAccessPage({
               {pendingMfaSession
                 ? "Saisissez le code de votre application d’authentification pour finaliser l’accès."
                 : isSetup
-                  ? `Créez votre accès GapTrack Free pendant 7 jours. Vous pourrez demander Premium Solo ou Premium Team en parallèle, sans perdre vos données.`
+                  ? `Créez votre accès GapTrack Free pendant 14 jours. Vous pourrez demander Premium Solo ou Premium Team en parallèle, sans perdre vos données.`
                   : confirmationEmail
                     ? "Confirmez votre e-mail, puis connectez-vous à votre espace GapTrack"
                     : "Accédez à votre espace GapTrack"}
@@ -766,7 +766,7 @@ export function LoginAccessPage({
             {isSetup ? (
               <div className="gt-plan-selection" aria-label="Choix de l’offre GapTrack">
                 <button type="button" className={selectedPlan === "free" ? "gt-plan-option active" : "gt-plan-option"} onClick={() => setSelectedPlan("free")} aria-pressed={selectedPlan === "free"}>
-                  <span>Free</span><strong>0€</strong><small>7 jours · 1 audit actif</small>
+                  <span>Free</span><strong>0€</strong><small>14 jours · 1 audit actif</small>
                 </button>
                 <button type="button" className="gt-plan-option gt-plan-option-solo" onClick={() => requestPremiumViaForm("premium_solo")} aria-pressed={false}>
                   <span>Premium Solo</span><strong>Illimité</strong><small>Audits, exports et cloud privé</small>
@@ -781,7 +781,7 @@ export function LoginAccessPage({
               <div className="gt-premium-helper">
                 <Mail aria-hidden="true" />
                 <div>
-                  <strong>Commencez avec Free pendant 7 jours</strong>
+                  <strong>Commencez avec Free pendant 14 jours</strong>
                   <span>Premium Solo débloque l’usage professionnel individuel avec audits illimités, exports et cloud privé ; Premium Team ajoute la collaboration et les workflows d’équipe.</span>
                 </div>
               </div>
@@ -793,7 +793,7 @@ export function LoginAccessPage({
                   <CheckCircle2 aria-hidden="true" />
                   <div>
                     <span>Offre activée immédiatement</span>
-                    <strong>Free · 7 jours</strong>
+                    <strong>Free · 14 jours</strong>
                   </div>
                   <p>{planDescription("free")}</p>
                 </div>
@@ -855,7 +855,7 @@ export function LoginAccessPage({
 
             <button type="submit" className="gt-primary" disabled={busy}>
               {busy ? <Loader2 className="gt-spin" aria-hidden="true" /> : null}
-              <span>{isSetup ? "Créer le compte Free · 7 jours" : "Se connecter"}</span>
+              <span>{isSetup ? "Créer le compte Free · 14 jours" : "Se connecter"}</span>
               {!busy ? <ArrowRight aria-hidden="true" /> : null}
             </button>
 
@@ -866,7 +866,7 @@ export function LoginAccessPage({
             <div className="gt-protection-icon"><ShieldCheck aria-hidden="true" /></div>
             <div>
               <h3>{pendingMfaSession ? "Connexion renforcée" : "Vos données sont protégées"}</h3>
-              <p>{pendingMfaSession ? "Le code 2FA vérifie que vous possédez bien l’application d’authentification liée à ce compte." : "Compte Free utilisable pendant 7 jours : 1 utilisateur, 1 audit actif et fichiers de preuve locaux. Premium Solo ou Premium Team peut ensuite être activé côté serveur."}</p>
+              <p>{pendingMfaSession ? "Le code 2FA vérifie que vous possédez bien l’application d’authentification liée à ce compte." : "Compte Free utilisable pendant 14 jours : 1 utilisateur, 1 audit actif et fichiers de preuve locaux. Premium Solo ou Premium Team peut ensuite être activé côté serveur."}</p>
             </div>
           </div>
         </section>
@@ -885,7 +885,7 @@ export function LoginAccessPage({
             <p>
               Cliquez sur le lien envoyé à <strong>{confirmationEmail}</strong>, puis revenez vous connecter.
             </p>
-            <p className="gt-confirm-plan">Offre activée : <strong>Free · 7 jours</strong>. Vous pourrez demander Premium Solo ou Premium Team ensuite sans recréer votre compte.</p>
+            <p className="gt-confirm-plan">Offre activée : <strong>Free · 14 jours</strong>. Vous pourrez demander Premium Solo ou Premium Team ensuite sans recréer votre compte.</p>
             <button
               type="button"
               className="gt-primary"

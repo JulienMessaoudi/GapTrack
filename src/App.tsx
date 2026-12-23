@@ -476,14 +476,14 @@ function subscriptionDurationLabel(user: Pick<AppUser, "subscriptionPlan" | "fre
   const plan = normalizeSubscriptionPlan(user?.subscriptionPlan);
   if (plan !== "free") return lang === "fr" ? "Durée illimitée" : "Unlimited duration";
   const expiration = user?.freeExpiresAt ? new Date(user.freeExpiresAt) : null;
-  if (!expiration || Number.isNaN(expiration.getTime())) return lang === "fr" ? "Essai Free · 7 jours" : "Free trial · 7 days";
+  if (!expiration || Number.isNaN(expiration.getTime())) return lang === "fr" ? "Essai Free · 14 jours" : "Free trial · 14 days";
   const formatted = expiration.toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US", { day: "2-digit", month: "2-digit", year: "numeric" });
   return expiration.getTime() <= Date.now()
     ? (lang === "fr" ? `Essai expiré le ${formatted}` : `Trial expired on ${formatted}`)
     : (lang === "fr" ? `Essai jusqu’au ${formatted}` : `Trial until ${formatted}`);
 }
 
-const FREE_TRIAL_DURATION_DAYS = 7;
+const FREE_TRIAL_DURATION_DAYS = 14;
 const FREE_TRIAL_DAY_MS = 24 * 60 * 60 * 1000;
 const FREE_TRIAL_HOUR_MS = 60 * 60 * 1000;
 const FREE_TRIAL_MINUTE_MS = 60 * 1000;
@@ -5482,7 +5482,7 @@ function ServiceOwnerAdminConsole({
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-2xl border bg-muted/10 p-4"><div className="text-sm text-muted-foreground">{lang === "fr" ? "Utilisateurs" : "Users"}</div><div className="mt-2 text-3xl font-semibold">{countedUsers.length}</div></div>
-          <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4"><div className="text-sm text-sky-900/80 dark:text-sky-100/80">Free · 7 jours</div><div className="mt-2 text-3xl font-semibold text-sky-900 dark:text-sky-100">{freeCount}</div></div>
+          <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4"><div className="text-sm text-sky-900/80 dark:text-sky-100/80">Free · 14 jours</div><div className="mt-2 text-3xl font-semibold text-sky-900 dark:text-sky-100">{freeCount}</div></div>
           <div className="rounded-2xl border border-violet-500/30 bg-violet-500/10 p-4"><div className="text-sm text-violet-900/80 dark:text-violet-100/80">Premium Solo</div><div className="mt-2 text-3xl font-semibold text-violet-900 dark:text-violet-100">{premiumSoloCount}</div></div>
           <div className="rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-4"><div className="text-sm text-cyan-900/80 dark:text-cyan-100/80">Premium Team</div><div className="mt-2 text-3xl font-semibold text-cyan-900 dark:text-cyan-100">{premiumTeamCount}</div></div>
         </section>
@@ -7379,7 +7379,7 @@ function FreeTrialNotice({
             />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 font-semibold">
-                <span>{lang === "fr" ? "Offre Free · essai de 7 jours" : "Free plan · 7-day trial"}</span>
+                <span>{lang === "fr" ? "Offre Free · essai de 14 jours" : "Free plan · 14-day trial"}</span>
                 <Badge variant="outline" className={urgent
                   ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
                   : "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-200"}
@@ -7393,8 +7393,8 @@ function FreeTrialNotice({
                     ? `Votre essai se termine le ${expirationText}. Vos données resteront liées à ce compte si vous passez ensuite à Premium Solo ou Premium Team.`
                     : `Your trial ends on ${expirationText}. Your data will remain linked to this account if you then upgrade to Premium Solo or Premium Team.`)
                   : (lang === "fr"
-                    ? "Votre essai Free dure 7 jours. Vous pourrez ensuite continuer avec Premium Solo ou Premium Team sans recréer de compte."
-                    : "Your Free trial lasts 7 days. You can then continue with Premium Solo or Premium Team without creating a new account.")}
+                    ? "Votre essai Free dure 14 jours. Vous pourrez ensuite continuer avec Premium Solo ou Premium Team sans recréer de compte."
+                    : "Your Free trial lasts 14 days. You can then continue with Premium Solo or Premium Team without creating a new account.")}
               </p>
             </div>
           </div>
@@ -8138,7 +8138,7 @@ function SettingsProfileView({
           lang === "fr" ? "1 utilisateur, usage individuel" : "1 user, individual use",
           lang === "fr" ? "Audit synchronisé avec votre compte" : "Audit synced with your account",
           lang === "fr" ? "Fichiers de preuve stockés localement" : "Evidence files stored locally",
-          lang === "fr" ? "Essai limité à 7 jours" : "7-day trial",
+          lang === "fr" ? "Essai limité à 14 jours" : "14-day trial",
         ];
   const subscriptionLockedFeatures = hasPremiumTeamSubscription ? [] : hasPremiumSoloSubscription ? [
     lang === "fr" ? "Utilisateurs, rôles et collaboration" : "Users, roles, and collaboration",
@@ -8777,8 +8777,8 @@ function SettingsProfileView({
                     ? "Votre compte dispose des fonctionnalités avancées de GapTrack."
                     : "Your account has access to GapTrack advanced features.")
                   : (lang === "fr"
-                    ? (hasPremiumSoloSubscription ? "Votre compte Premium Solo est votre espace professionnel individuel : audits illimités, exports et preuves cloud privées." : "Votre compte Free est un essai de 7 jours. Vous pourrez ensuite passer à Premium Solo ou Premium Team sur ce même compte.")
-                    : (hasPremiumSoloSubscription ? "Your Premium Solo account is your professional individual workspace: unlimited audits, exports, and private cloud evidence." : "Your Free account is a 7-day trial. You can then upgrade to Premium Solo or Premium Team on the same account."))}
+                    ? (hasPremiumSoloSubscription ? "Votre compte Premium Solo est votre espace professionnel individuel : audits illimités, exports et preuves cloud privées." : "Votre compte Free est un essai de 14 jours. Vous pourrez ensuite passer à Premium Solo ou Premium Team sur ce même compte.")
+                    : (hasPremiumSoloSubscription ? "Your Premium Solo account is your professional individual workspace: unlimited audits, exports, and private cloud evidence." : "Your Free account is a 14-day trial. You can then upgrade to Premium Solo or Premium Team on the same account."))}
               </p>
               <div className="mt-4 rounded-xl border bg-background/60 p-3 text-xs text-muted-foreground">
                 {lang === "fr" ? "Adresse associée" : "Linked address"}
@@ -8834,7 +8834,7 @@ function SettingsProfileView({
                   ? (lang === "fr" ? "Vous pouvez contacter le support pour toute question liée à votre offre Premium Team." : "You can contact support for any question about your Premium Team plan.")
                   : hasPremiumSoloSubscription
                     ? (lang === "fr" ? "Premium Solo couvre l’usage professionnel individuel. Passez à Premium Team si vous avez besoin de collaboration, rôles, affectations et validation des preuves." : "Premium Solo covers professional individual use. Upgrade to Premium Team if you need collaboration, roles, assignments, and evidence review.")
-                    : (lang === "fr" ? "Votre Free dure 7 jours. Premium Solo débloque l’usage professionnel individuel ; Premium Team ajoute la collaboration et les fonctions d’équipe." : "Your Free plan lasts 7 days. Premium Solo unlocks professional individual use; Premium Team adds collaboration and team features.")}
+                    : (lang === "fr" ? "Votre Free dure 14 jours. Premium Solo débloque l’usage professionnel individuel ; Premium Team ajoute la collaboration et les fonctions d’équipe." : "Your Free plan lasts 14 days. Premium Solo unlocks professional individual use; Premium Team adds collaboration and team features.")}
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {!hasPremiumSoloSubscription && !hasPremiumTeamSubscription ? <Button type="button" variant="outline" onClick={() => requestPremiumFromSettings("premium_solo")}><Mail className="mr-2 h-4 w-4" />{lang === "fr" ? "Demander Premium Solo" : "Request Premium Solo"}</Button> : null}
