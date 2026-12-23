@@ -99,7 +99,7 @@ const GAPTRACK_FAQS = [
   },
   {
     question: "Quelle est la différence entre Free, Premium Solo et Premium Team ?",
-    answer: "Free permet de découvrir GapTrack pendant 7 jours avec un audit, un utilisateur et des fichiers de preuve locaux. Premium Solo débloque l’usage professionnel individuel avec audits illimités, exports PDF/CSV et stockage cloud privé. Premium Team inclut les rôles, les affectations, le stockage partagé, la validation des preuves, le journal avancé et les modèles personnalisés. Le forfait de 99 € HT par mois couvre jusqu’à 3 utilisateurs. Chaque utilisateur supplémentaire coûte 19 € HT par mois.",
+    answer: "Free permet de découvrir GapTrack pendant 14 jours avec un audit, un utilisateur et des fichiers de preuve locaux. Premium Solo débloque l’usage professionnel individuel avec audits illimités, exports PDF/CSV et stockage cloud privé. Premium Team inclut les rôles, les affectations, le stockage partagé, la validation des preuves, le journal avancé et les modèles personnalisés. Le forfait de 99 € HT par mois couvre jusqu’à 3 utilisateurs. Chaque utilisateur supplémentaire coûte 19 € HT par mois.",
   },
   {
     question: "Comment GapTrack aide-t-il à suivre les écarts de conformité ?",
@@ -521,10 +521,10 @@ function PricingSection({ onRequestPremium }: { onRequestPremium: (plan: Premium
       label: "Free",
       badge: "Pour découvrir",
       price: "0€",
-      period: "· 7 jours",
+      period: "· 14 jours",
       description: "Découvrez GapTrack et réalisez votre premier audit dans un espace individuel synchronisé.",
       features: [
-        "Essai de 7 jours",
+        "Essai de 14 jours",
         "1 audit actif",
         "1 utilisateur",
         "Audit synchronisé avec votre compte",
@@ -532,7 +532,7 @@ function PricingSection({ onRequestPremium }: { onRequestPremium: (plan: Premium
         "Fichiers de preuve stockés localement",
         "Sans export PDF / CSV",
       ],
-      note: "Après les 7 jours, vos données restent liées à votre compte. Passez à Premium Solo pour continuer à travailler seul ou à Premium Team pour collaborer.",
+      note: "Après les 14 jours, vos données restent liées à votre compte. Passez à Premium Solo pour continuer à travailler seul ou à Premium Team pour collaborer.",
       cta: "Essayer gratuitement",
     },
     {
