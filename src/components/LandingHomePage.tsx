@@ -11,6 +11,7 @@ import {
   Grid2X2,
   Layers,
   Lightbulb,
+  Linkedin,
   ListTodo,
   Mail,
   Settings,
@@ -28,6 +29,7 @@ type PremiumPlan = "premium_solo" | "premium_team";
 
 const CONTACT_EMAIL = "contact@gaptrack.fr";
 const SITE_URL = "https://gaptrack.fr";
+const GAPTRACK_LINKEDIN_URL = "https://www.linkedin.com/company/gaptrack/";
 const JULIEN_LINKEDIN_URL = "https://www.linkedin.com/in/julien-messaoudi/";
 
 type ContactRequestKind = "contact" | "premium" | "support" | "privacy";
@@ -406,10 +408,11 @@ export function LandingHomePage({
 
       <footer className="gth-footer" aria-label="Pied de page GapTrack">
         <p className="gth-footer-copy">
-          © Copyright GapTrack 2026 | Réalisation{" "}
+          © 2026 GapTrack · Par{" "}
           <a
             className="gth-credit-link"
             href={JULIEN_LINKEDIN_URL}
+            aria-label="Julien Messaoudi sur LinkedIn (nouvel onglet)"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -428,6 +431,17 @@ export function LandingHomePage({
           <span aria-hidden="true">—</span>
           <a href="/contact">Contact</a>
         </nav>
+
+        <a
+          className="gth-footer-linkedin"
+          href={GAPTRACK_LINKEDIN_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Suivre GapTrack sur LinkedIn (nouvel onglet)"
+        >
+          <Linkedin size={17} aria-hidden="true" />
+          Suivre GapTrack sur LinkedIn
+        </a>
       </footer>
     </main>
   );
