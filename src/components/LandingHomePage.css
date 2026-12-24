@@ -1063,6 +1063,69 @@ html:not(.gth-public) .gth-page {
   font-weight: 850;
 }
 
+.gth-founder {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  padding: 22px;
+  border: 1px solid rgba(145, 169, 207, .18);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(24, 45, 84, .72), rgba(11, 26, 55, .62));
+}
+
+.gth-founder img {
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.gth-founder h3 {
+  margin: 0;
+  color: #fff;
+  font-size: 22px;
+}
+
+.gth-founder p {
+  max-width: 76ch;
+  margin: 8px 0 0;
+  color: #c4d2e8;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.gth-founder a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  color: #87c4ff;
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
+.gth-founder a:hover,
+.gth-founder a:focus-visible {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .gth-founder {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .gth-founder img {
+    width: min(128px, 100%);
+    justify-self: center;
+  }
+
+  .gth-founder h3 {
+    text-align: center;
+  }
+}
+
 .gth-about-cards.three,
 .gth-about-flow {
   display: grid;
