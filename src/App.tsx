@@ -13945,6 +13945,17 @@ function GapTrackApp({
 
   const [users, setUsers] = useState<AppUser[]>(() => loadUsers());
   const [activeUserId, setActiveUserId] = useState<string>("");
+  const [mfaGate, setMfaGate] = useState<"required" | "error" | null>(null);
+  const [ownerList, setOwnerList] = useState<"loading" | "ready" | "error">("loading");
+  const requireMfaOnDenial = React.useCallback((error: unknown) => {
+    if ((error as { message?: string } | null)?.message !== "MFA_REQUIRED") return false;
+    clearActiveUserId();
+    setActiveUserId("");
+    setLocalActorFromUser(null);
+    setOwnerList("loading");
+    setMfaGate("required");
+    return true;
+  }, []);
   const [usersDialogOpen, setUsersDialogOpen] = useState(false);
   const activeUser = React.useMemo(
     () => users.find((u) => u.id === activeUserId && u.active !== false) || null,
@@ -14135,22 +14146,38 @@ function GapTrackApp({
   }, [activeUser?.id, activeUser?.groupId, isPremiumTeamUser, isFreeTrialExpired, users.length]);
 
   useEffect(() => {
-    if (!activeUser || !userCanManageUsers(activeUser)) return;
+    if (!activeUser || !userCanManageUsers(activeUser)) {
+      setOwnerList("loading");
+      return;
+    }
 
     const manager = activeUser;
+    const owner = isServiceOwnerUser(manager);
+    if (owner) setOwnerList("loading");
     let cancelled = false;
 
     async function loadManageableProfiles() {
       try {
         const profiles = await fetchManageableUserProfilesOnServer(manager);
-        if (cancelled || profiles.length === 0) return;
+        if (cancelled) return;
+        // The owner list must include the signed-in owner. Never show cached plans on denial.
+        if (owner && !profiles.some(p => normalizeEmail(p.email) === normalizeEmail(manager.email))) {
+          const allowed = await sessionAllowed();
+          if (cancelled) return;
+          if (!allowed) requireMfaOnDenial({ message: "MFA_REQUIRED" });
+          else setOwnerList("error");
+          return;
+        }
+        if (!profiles.length) return;
 
         setUsers((prev) => {
           const next = mergeUsersByEmail(prev, profiles);
           saveUsers(next);
           return next;
         });
+        if (owner) setOwnerList("ready");
       } catch (error) {
+        if (owner && !cancelled) setOwnerList("error");
         console.warn("Unable to refresh manageable GapTrack profiles.", error);
       }
     }
@@ -14160,7 +14187,7 @@ function GapTrackApp({
     return () => {
       cancelled = true;
     };
-  }, [activeUser?.id, activeUser?.email, activeUser?.role, activeUser?.subscriptionPlan, activeUser?.groupId, activeUser?.groupName]);
+  }, [activeUser?.id, activeUser?.email, activeUser?.role, activeUser?.subscriptionPlan, activeUser?.groupId, activeUser?.groupName, requireMfaOnDenial]);
 
   // Journal d’audit local, séparé de l’undo/redo pour rester traçable.
   const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
@@ -14467,7 +14494,6 @@ function GapTrackApp({
     });
   }, [lang]);
 
-  const [mfaGate, setMfaGate] = useState<"required" | "error" | null>(null);
   useEffect(() => {
     let mounted = true;
     let generation = 0;
@@ -14779,6 +14805,7 @@ function GapTrackApp({
           await updateSubscriptionPlanOnServer(target.email, nextPlan);
         }
       } catch (error) {
+        if (requireMfaOnDenial(error)) return;
         console.error(error);
         toast.error(
           lang === "fr"
@@ -14810,6 +14837,7 @@ function GapTrackApp({
           active: typeof patch.active === "boolean" ? patch.active : undefined,
         });
       } catch (error) {
+        if (requireMfaOnDenial(error)) return;
         console.error(error);
         toast.error(
           lang === "fr"
@@ -14854,6 +14882,7 @@ function GapTrackApp({
     try {
       await updateManagedUserProfileOnServer(email, { subscriptionPlan: nextPlan });
     } catch (error) {
+      if (requireMfaOnDenial(error)) return;
       console.error(error);
       toast.error(
         lang === "fr"
@@ -14892,6 +14921,7 @@ function GapTrackApp({
     try {
       await updateManagedUserProfileOnServer(email, { subscriptionPlan: "premium_team" });
     } catch (error) {
+      if (requireMfaOnDenial(error)) return;
       console.error(error);
       toast.error(
         lang === "fr"
@@ -16206,6 +16236,17 @@ This will remove the account from GapTrack administration and persist the deleti
   }
 
   if (isServiceOwnerUser(activeUser)) {
+    if (ownerList !== "ready") {
+      return (
+        <main className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-950 text-white">
+          {ownerList === "error" ? <>
+            <p role="alert">{lang === "fr" ? "Impossible de vérifier les offres actuelles." : "Unable to verify current plans."}</p>
+            <Button onClick={() => window.location.reload()}>{lang === "fr" ? "Réessayer" : "Retry"}</Button>
+            <button type="button" onClick={logoutUser}>{lang === "fr" ? "Déconnexion" : "Sign out"}</button>
+          </> : <p role="status">{lang === "fr" ? "Vérification des offres…" : "Checking plans…"}</p>}
+        </main>
+      );
+    }
     return (
       <MotionConfig transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }} reducedMotion="user">
         <ServiceOwnerAdminConsole
