@@ -1,3 +1,4 @@
+import { MfaRequired, sessionAllowed } from "./components/MfaRequired";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { MotionConfig, motion } from "motion/react";
 import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card";
@@ -8595,10 +8596,12 @@ function SettingsProfileView({
                               : (lang === "fr" ? "Facteur vérifié" : "Verified factor")}
                           </div>
                         </div>
-                        <Button type="button" variant="outline" size="sm" onClick={() => unenrollMfaFactor(factor.id)} disabled={mfaAction !== null}>
+                        {userCanManageUsers(activeUser) && mfaStatus.factors.length <= 1
+                          ? <span>{lang === "fr" ? "Obligatoire" : "Required"}</span>
+                          : <Button type="button" variant="outline" size="sm" onClick={() => unenrollMfaFactor(factor.id)} disabled={mfaAction !== null}>
                           {mfaAction === "unenroll" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
                           {lang === "fr" ? "Désactiver" : "Disable"}
-                        </Button>
+                        </Button>}
                       </div>
                     ))}
                   </div>
@@ -14464,29 +14467,22 @@ function GapTrackApp({
     });
   }, [lang]);
 
+  const [mfaGate, setMfaGate] = useState<"required" | "error" | null>(null);
   useEffect(() => {
     let mounted = true;
+    let generation = 0;
 
-    async function syncAuthSessionUser(user: any) {
-      if (!user?.email) return;
-
+    async function syncAuthSessionUser(user: any, current: number) {
+      if (!user?.email || !mounted || current !== generation) return;
+      let gate: "required" | "error" | null = null;
       try {
-        const mfa = (supabase.auth as any).mfa;
-        if (mfa?.getAuthenticatorAssuranceLevel) {
-          const { data, error } = await mfa.getAuthenticatorAssuranceLevel();
-          if (error) throw error;
-
-          if (data?.nextLevel === "aal2" && data?.currentLevel !== "aal2") {
-            if (!mounted) return;
-            clearActiveUserId();
-            setActiveUserId("");
-            setLocalActorFromUser(null);
-            return;
-          }
-        }
-      } catch (error) {
-        console.error("Unable to evaluate Supabase MFA session level", error);
-        if (!mounted) return;
+        if (!(await sessionAllowed())) gate = "required";
+      } catch {
+        gate = "error";
+      }
+      if (!mounted || current !== generation) return;
+      setMfaGate(gate);
+      if (gate) {
         clearActiveUserId();
         setActiveUserId("");
         setLocalActorFromUser(null);
@@ -14517,27 +14513,26 @@ function GapTrackApp({
       };
 
       const serverProfile = await fetchGapTrackProfileOnServer(user.id, fallbackProfile);
-      if (!mounted) return;
-
+      if (!mounted || current !== generation) return;
       syncSupabaseAuthenticatedUser(serverProfile);
     }
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      void syncAuthSessionUser(data.session?.user);
-    }).catch(() => {});
-
+    // INITIAL_SESSION includes restored sessions. Leave the Auth lock before calling PostgREST.
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-
-      if (event === "SIGNED_OUT") {
+      const current = ++generation;
+      if (event === "SIGNED_OUT" || !session) {
+        setMfaGate(null);
         clearActiveUserId();
         setActiveUserId("");
         setLocalActorFromUser(null);
         return;
       }
-
-      void syncAuthSessionUser(session?.user);
+      window.setTimeout(() => {
+        void syncAuthSessionUser(session.user, current).catch(() => {
+          if (mounted && current === generation) setMfaGate("error");
+        });
+      }, 0);
     });
 
     return () => {
@@ -16166,6 +16161,8 @@ This will remove the account from GapTrack administration and persist the deleti
 
 
   const t = I18N[lang];
+
+  if (mfaGate) return <MfaRequired key={mfaGate} lang={lang} unavailable={mfaGate === "error"} />;
 
   if (!activeUser) {
     if (route === "login" || route === "app") {

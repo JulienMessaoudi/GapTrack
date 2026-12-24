@@ -1,3 +1,4 @@
+import { sessionAllowed } from "./MfaRequired";
 import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -577,6 +578,8 @@ export function LoginAccessPage({
         return;
       }
 
+      // The session listener owns first enrollment and restored-session challenges.
+      if (!(await sessionAllowed().catch(() => false))) return;
       const profileMetadata = data.user.user_metadata || {};
       let serverProfile: SupabaseAuthProfile;
 
