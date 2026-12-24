@@ -5,10 +5,9 @@ type Turnstile = {
   remove: (id: string) => void;
 };
 
-const sitekey = (import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || "").trim();
 const scriptUrl = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
-export default function ContactTurnstile({ onToken }: { onToken: (token: string) => void }) {
+export default function ContactTurnstile({ sitekey, onToken }: { sitekey: string; onToken: (token: string) => void }) {
   const container = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(!sitekey);
   const [attempt, setAttempt] = useState(0);
@@ -64,7 +63,7 @@ export default function ContactTurnstile({ onToken }: { onToken: (token: string)
       script.remove();
       if (widgetId !== undefined) api()?.remove(widgetId);
     };
-  }, [attempt, onToken]);
+  }, [attempt, onToken, sitekey]);
 
   return (
     <div>

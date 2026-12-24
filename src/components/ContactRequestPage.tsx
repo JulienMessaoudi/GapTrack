@@ -81,7 +81,7 @@ function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-export default function ContactRequestPage() {
+export default function ContactRequestPage({ siteKey }: { siteKey: string }) {
   const [form, setForm] = useState<FormState>(() => initialState());
   // Hydrate the same markup as Astro before applying a preselected plan.
   useLayoutEffect(() => {
@@ -375,7 +375,7 @@ export default function ContactRequestPage() {
             </span>
           </label>
 
-          <ContactTurnstile key={verificationId} onToken={setTurnstileToken} />
+          <ContactTurnstile key={verificationId} sitekey={siteKey} onToken={setTurnstileToken} />
           <p className="gt-contact-form-note">
             Protection anti-spam par Cloudflare Turnstile.{" "}
             <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">

@@ -1,6 +1,12 @@
 ---
 import PublicLayout from "../layouts/PublicLayout.astro";
 import ContactRequestPage from "../components/ContactRequestPage";
+
+// Only the public widget key is serialized into the React island.
+const siteKey = (process.env.TURNSTILE_SITE_KEY || "").trim();
+if (process.env.VERCEL_ENV === "production" && !/^0x[\w-]{20,24}$/.test(siteKey)) {
+  throw new Error("Missing or invalid Turnstile site key for /contact");
+}
 ---
 
 <PublicLayout
@@ -8,5 +14,5 @@ import ContactRequestPage from "../components/ContactRequestPage";
   description="Envoyez une demande à GapTrack depuis un formulaire sécurisé : offre Premium Solo ou Premium Team, assistance, question générale ou exercice de vos droits."
   canonicalPath="/contact"
 >
-  <ContactRequestPage client:load />
+  <ContactRequestPage client:load siteKey={siteKey} />
 </PublicLayout>
