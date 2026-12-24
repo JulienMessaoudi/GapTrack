@@ -1,3 +1,4 @@
+import { AuditBin, binRequest } from "./components/AuditBin";
 import { MfaRequired, sessionAllowed } from "./components/MfaRequired";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { MotionConfig, motion } from "motion/react";
@@ -1067,11 +1068,12 @@ function mergeEvidenceMaps(
   for (const controlId of controlIds) {
     const seen = new Set<string>();
     const merged: EvidenceItem[] = [];
+    const snapshots = new Map((localMap[controlId] || []).map(it => [it.id, it] as const));
 
     for (const item of backendMap[controlId] || []) {
       if (!item?.id || seen.has(item.id)) continue;
       seen.add(item.id);
-      merged.push(item);
+      merged.push({ ...snapshots.get(item.id), ...item });
     }
 
     for (const item of localMap[controlId] || []) {
@@ -1198,37 +1200,6 @@ async function openBackendEvidenceItem(item: EvidenceItem): Promise<void> {
   window.open(data.signedUrl, "_blank", "noopener,noreferrer");
 }
 
-async function deleteBackendEvidenceItem(item: EvidenceItem): Promise<void> {
-  if (!item.storageKey) throw new Error("Missing Supabase Storage path.");
-  const context = await getSupabaseUserContext();
-  if (!storagePathBelongsToEvidenceItem(item.storageKey, context, item)) throw new Error("Chemin de preuve non autorisé.");
-
-  const { error: fileError } = await supabase.storage
-    .from(EVIDENCE_STORAGE_BUCKET)
-    .remove([item.storageKey]);
-
-  if (fileError) throw fileError;
-
-  const deleteQuery = supabase
-    .from("gaptrack_evidence_files")
-    .delete()
-    .eq("id", item.id);
-
-  let result = context.subscriptionPlan === "premium_solo"
-    ? await deleteQuery.eq("owner_user_id", context.userId)
-    : await deleteQuery.eq("group_id", context.groupId);
-
-  if (result.error && String(result.error.message || "").toLowerCase().includes("group_id")) {
-    result = await supabase
-      .from("gaptrack_evidence_files")
-      .delete()
-      .eq("id", item.id)
-      .eq("owner_user_id", context.userId);
-  }
-
-  if (result.error) throw result.error;
-}
-
 async function copyBackendEvidenceItemToAudit(
   item: EvidenceItem,
   targetAuditSessionId: string,
@@ -1322,9 +1293,8 @@ async function copyBackendEvidenceItemToAudit(
 async function cleanupDuplicatedEvidenceItems(evidenceMap: Record<string, EvidenceItem[]>): Promise<void> {
   for (const item of Object.values(evidenceMap).flat()) {
     try {
-      if (item.storageKind === "backend" && item.storageKey) {
-        await deleteBackendEvidenceItem(item);
-      } else if (item.storageKind === "indexeddb" && item.storageKey) {
+      // Cloud copies follow the parent audit into the bin.
+      if (item.storageKind === "indexeddb" && item.storageKey) {
         await deleteEvidenceFile(item.storageKey);
       }
     } catch (error) {
@@ -1478,7 +1448,7 @@ function auditLogActionLabel(action: AuditLogAction, lang: LangKey): string {
   const fr: Record<AuditLogAction, string> = {
     audit_created: "Audit créé",
     audit_updated: "Fiche audit mise à jour",
-    audit_deleted: "Audit supprimé",
+    audit_deleted: "Audit déplacé dans la corbeille",
     audit_duplicated: "Audit dupliqué",
     control_status_changed: "Statut de contrôle modifié",
     plan_updated: "Plan d’action modifié",
@@ -1494,7 +1464,7 @@ function auditLogActionLabel(action: AuditLogAction, lang: LangKey): string {
   const en: Record<AuditLogAction, string> = {
     audit_created: "Audit created",
     audit_updated: "Audit profile updated",
-    audit_deleted: "Audit deleted",
+    audit_deleted: "Audit moved to trash",
     audit_duplicated: "Audit duplicated",
     control_status_changed: "Control status changed",
     plan_updated: "Action plan updated",
@@ -4003,103 +3973,8 @@ async function createAuditSessionOnBackend(session: Session, snapshot: SnapshotP
   if (result.error) throw result.error;
 }
 
-async function evidenceStoragePathsReferencedByOtherAudits(
-  deletedAuditId: string,
-  context: SupabaseUserContext
-): Promise<Set<string>> {
-  const primaryResult = await supabase
-    .from(AUDIT_SESSIONS_TABLE)
-    .select("id, state")
-    .eq("group_id", context.groupId)
-    .neq("id", deletedAuditId);
-
-  let rows: any[] = primaryResult.data || [];
-  let queryError = primaryResult.error;
-  if (queryError && String(queryError.message || "").toLowerCase().includes("group_id")) {
-    const legacyResult = await supabase
-      .from(AUDIT_SESSIONS_TABLE)
-      .select("id, state")
-      .eq("owner_user_id", context.userId)
-      .neq("id", deletedAuditId);
-    rows = legacyResult.data || [];
-    queryError = legacyResult.error;
-  }
-  if (queryError) throw queryError;
-
-  const referenced = new Set<string>();
-  for (const row of rows) {
-    const snapshot = normalizeSnapshotPayload(row?.state);
-    for (const item of Object.values(snapshot.evidenceMap).flat()) {
-      if (item?.storageKind === "backend" && item.storageKey) referenced.add(item.storageKey);
-    }
-  }
-
-  const primaryEvidenceResult = await supabase
-    .from("gaptrack_evidence_files")
-    .select("storage_path")
-    .eq("group_id", context.groupId)
-    .neq("audit_session_id", deletedAuditId);
-  let evidenceRows: any[] = primaryEvidenceResult.data || [];
-  let evidenceError = primaryEvidenceResult.error;
-  if (evidenceError && String(evidenceError.message || "").toLowerCase().includes("group_id")) {
-    const legacyEvidenceResult = await supabase
-      .from("gaptrack_evidence_files")
-      .select("storage_path")
-      .eq("owner_user_id", context.userId)
-      .neq("audit_session_id", deletedAuditId);
-    evidenceRows = legacyEvidenceResult.data || [];
-    evidenceError = legacyEvidenceResult.error;
-  }
-  if (evidenceError) throw evidenceError;
-  for (const row of evidenceRows) {
-    if (typeof row?.storage_path === "string" && row.storage_path) referenced.add(row.storage_path);
-  }
-  return referenced;
-}
-
-async function deleteAuditSessionFromBackend(sessionId: string | null | undefined): Promise<void> {
-  if (!sessionId) return;
-  const context = await getSupabaseUserContext();
-  const snapshot = await apiGetSnapshot(sessionId).catch(() => null);
-  const backendEvidenceMap = await fetchBackendEvidenceMapForSession(sessionId).catch(() => ({}));
-  const evidenceMap = mergeEvidenceMaps(snapshot?.evidenceMap || {}, backendEvidenceMap);
-  const referencedElsewhere = await evidenceStoragePathsReferencedByOtherAudits(sessionId, context).catch((error) => {
-    console.warn("Unable to verify shared evidence references; physical file cleanup is skipped.", error);
-    return null;
-  });
-
-  let result = await supabase
-    .from(AUDIT_SESSIONS_TABLE)
-    .delete()
-    .eq("id", sessionId)
-    .eq("group_id", context.groupId)
-    .select("id");
-
-  if (result.error && String(result.error.message || "").toLowerCase().includes("group_id")) {
-    result = await supabase
-      .from(AUDIT_SESSIONS_TABLE)
-      .delete()
-      .eq("id", sessionId)
-      .eq("owner_user_id", context.userId)
-      .select("id");
-  }
-
-  if (result.error) throw result.error;
-  if (!Array.isArray(result.data) || result.data.length === 0) {
-    throw new Error("Audit introuvable : la suppression n’a pas été confirmée par le serveur.");
-  }
-
-  for (const item of Object.values(evidenceMap).flat()) {
-    try {
-      if (item.storageKind === "backend" && item.storageKey && referencedElsewhere && !referencedElsewhere.has(item.storageKey)) {
-        await deleteBackendEvidenceItem(item);
-      } else if (item.storageKind === "indexeddb" && item.storageKey) {
-        await deleteEvidenceFile(item.storageKey);
-      }
-    } catch (error) {
-      console.warn("Audit deleted, but one evidence file could not be cleaned up.", error);
-    }
-  }
+async function deleteAuditSessionFromBackend(sessionId: string): Promise<void> {
+  await binRequest({ op: "audit", audit: sessionId });
 }
 
 async function apiGetSnapshot(auditId: string): Promise<SnapshotPayload | null> {
@@ -7575,6 +7450,7 @@ function Toolbar({
   onCreateSession,
   onDuplicateSession,
   onDeleteSession,
+  binControl,
   saveState,
   onRenameSession,
   onRetrySync,
@@ -7600,6 +7476,7 @@ function Toolbar({
   onCreateSession: () => void;
   onDuplicateSession: () => void;
   onDeleteSession: () => void;
+  binControl: React.ReactNode;
   saveState: SaveState;
   lastSavedAt: number | null;
   onRenameSession: (id: string, name: string) => void;
@@ -7775,6 +7652,7 @@ function Toolbar({
                   <span className="hidden sm:inline ml-2">{lang === "fr" ? "Renommer" : "Rename"}</span>
                 </Button>
 
+                {binControl}
                 <Button size="sm" variant="destructive" onClick={onDeleteSession} title={t.delete} disabled={!canDeleteAudits || !canEditAuditSession}>
                   <Trash2 className="h-4 w-4" />
                   <span className="hidden sm:inline ml-2">{t.delete}</span>
@@ -12740,13 +12618,22 @@ function AuditLogView({ entries, lang, onExport, onClear, canClear, canExport = 
   );
 }
 
-function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, proofStatusMap, commitEvidenceChange, lang, canAddEvidence, canReviewEvidence, canUseCloudStorage, canUseTeamWorkflow = false, teamMembers = [], onAuditEvent, onBusyChange }: { open: boolean; onClose: ()=>void; control: ControlItem | null; auditSessionId: string; evidenceMap: Record<string, EvidenceItem[]>; proofStatusMap: EvidenceStatusMap; commitEvidenceChange: (nextEvidenceMap: Record<string, EvidenceItem[]>, nextProofStatusMap?: EvidenceStatusMap) => void; lang: LangKey; canAddEvidence: boolean; canReviewEvidence: boolean; canUseCloudStorage: boolean; canUseTeamWorkflow?: boolean; teamMembers?: TeamMember[]; onAuditEvent?: (entry: Omit<AuditLogEntry, "id" | "at" | "actor" | "actorEmail">) => void; onBusyChange?: (busy: boolean) => void }){
+function EvidenceDrawer({ flush, clearHistory, admin, open, onClose, control, auditSessionId, evidenceMap, proofStatusMap, commitEvidenceChange, lang, canAddEvidence, canReviewEvidence, canUseCloudStorage, canUseTeamWorkflow = false, teamMembers = [], onAuditEvent, onBusyChange }: { flush: () => Promise<void>; clearHistory: () => void; admin: boolean; open: boolean; onClose: ()=>void; control: ControlItem | null; auditSessionId: string; evidenceMap: Record<string, EvidenceItem[]>; proofStatusMap: EvidenceStatusMap; commitEvidenceChange: (nextEvidenceMap: Record<string, EvidenceItem[]>, nextProofStatusMap?: EvidenceStatusMap) => void; lang: LangKey; canAddEvidence: boolean; canReviewEvidence: boolean; canUseCloudStorage: boolean; canUseTeamWorkflow?: boolean; teamMembers?: TeamMember[]; onAuditEvent?: (entry: Omit<AuditLogEntry, "id" | "at" | "actor" | "actorEmail">) => void; onBusyChange?: (busy: boolean) => void }){
   const t = I18N[lang];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(()=>{ if(!open){ setNote(""); } }, [open]);
+  const confirmDialog = useAppDialog();
+  const [actorId, setActorId] = useState("");
+  useEffect(() => {
+    let live = true;
+    if (open) void supabase.auth.getSession().then(({ data }) => {
+      if (live) setActorId(data.session?.user.id || "");
+    });
+    else { setNote(""); setActorId(""); }
+    return () => { live = false; };
+  }, [open]);
   useEffect(() => {
     onBusyChange?.(busy);
     return () => onBusyChange?.(false);
@@ -12895,6 +12782,7 @@ function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, p
           addedAt,
           addedBy,
           storageKind: "indexeddb",
+          ownerUserId: actorId,
           storageKey: id,
           sha256,
           contentAvailable: true,
@@ -12942,6 +12830,7 @@ function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, p
       addedAt: new Date().toISOString(),
       addedBy: currentEvidenceActor(),
       storageKind: "note",
+      ownerUserId: actorId,
       contentAvailable: true,
     };
     const nextList = [item, ...list];
@@ -12955,41 +12844,40 @@ function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, p
     );
     setNote("");
   };
+  const validated = (it: EvidenceItem) => proofStatus === "validated" || it.reviewStatus === "validated";
+  const mayRemove = (it: EvidenceItem) => canAddEvidence && (admin ||
+    (!validated(it) && !!actorId && it.ownerUserId === actorId));
   const remove = async (id: string) => {
-    if (busy) return;
-    if (!canAddEvidence) {
-      toast.error(lang === "fr" ? "Votre rôle ne permet pas de supprimer une preuve." : "Your role cannot delete evidence.");
-      return;
-    }
-
+    const removed = list.find(it => it.id === id);
+    if (!removed || busy || !mayRemove(removed)) return;
+    const archive = validated(removed);
+    const fr = lang === "fr";
+    const confirmed = await confirmDialog.confirm({
+      title: archive ? (fr ? "Archiver la preuve validée ?" : "Archive validated evidence?")
+        : (fr ? "Déplacer dans la corbeille ?" : "Move to trash?"),
+      description: removed.filename + (fr ? " · Un administrateur pourra restaurer cette preuve." : " · An administrator can restore this item."),
+      confirmLabel: archive ? (fr ? "Archiver" : "Archive") : (fr ? "Déplacer" : "Move"),
+      cancelLabel: fr ? "Annuler" : "Cancel",
+    });
+    if (!confirmed) return;
     setBusy(true);
-
-    const removed = (evidenceMap[control.id] || []).find(i => i.id === id);
-
-    if (removed?.storageKind === "backend") {
-      try {
-        await deleteBackendEvidenceItem(removed);
-      } catch (error) {
-        console.error("Backend evidence delete error:", error);
-        toast.error(
-          lang === "fr"
-            ? "Impossible de supprimer la preuve du stockage sécurisé."
-            : "Unable to delete the evidence from secure storage."
-        );
-        setBusy(false);
-        return;
-      }
-    } else if (removed?.storageKind === "indexeddb" && removed.storageKey) {
-      await deleteEvidenceFile(removed.storageKey).catch(() => undefined);
+    try {
+      await flush();
+      await binRequest({ op: "proof", audit: auditSessionId, control: control.id, item: id });
+    } catch {
+      toast.error(fr ? "Retrait refusé ou non confirmé. Vérifiez vos droits et la synchronisation." : "Removal not confirmed. Check permissions and sync.");
+      setBusy(false);
+      return;
     }
 
     const remaining = (evidenceMap[control.id] || []).filter(i => i.id !== id);
     const nextEvidenceMap = { ...evidenceMap, [control.id]: remaining };
     const nextStatus = coerceEvidenceStatusForCount(proofStatusMap[control.id], remaining.length);
     commitEvidenceChange(nextEvidenceMap, { ...proofStatusMap, [control.id]: nextStatus });
+    clearHistory();
     emitEvidenceLog(
       "evidence_deleted",
-      lang === "fr" ? `Preuve supprimée du contrôle ${control.ref}.` : `Evidence removed from control ${control.ref}.`,
+      lang === "fr" ? `Preuve retirée du contrôle ${control.ref}.` : `Evidence removed from control ${control.ref}.`,
       { entityId: id, details: removed?.filename, before: evidenceStatusLabel(proofStatus, lang), after: evidenceStatusLabel(nextStatus, lang) }
     );
     setBusy(false);
@@ -13130,7 +13018,7 @@ function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, p
                       <Download className="h-4 w-4 mr-1" />
                       {lang==='fr'? 'Télécharger' : 'Download'}
                     </Button>
-                    <Button variant="ghost" size="sm" disabled={busy || !canAddEvidence} onClick={() => { void remove(it.id); }}>{lang==='fr'? 'Supprimer' : 'Delete'}</Button>
+                    <Button variant="ghost" size="sm" disabled={busy || !mayRemove(it)} onClick={() => { void remove(it.id); }}>{validated(it) ? (lang === "fr" ? "Archiver" : "Archive") : (lang === "fr" ? "Corbeille" : "Trash")}</Button>
                   </div>
                 </div>
               ))}
@@ -15473,6 +15361,7 @@ This will remove the account from GapTrack administration and persist the deleti
           return;
         }
 
+        if (!userCanManageAudits(activeUser)) { setIsAuditLoading(false); return; }
         const first: Session = {
           id: uuid(),
           name: "Audit 1",
@@ -15837,7 +15726,7 @@ This will remove the account from GapTrack administration and persist the deleti
       plans: {},
       auditLog: initialLog,
     });
-    const bootstrap = sessions.length === 1 && isPristineBootstrapAudit(sessions[0]) ? sessions[0] : null;
+    const bootstrap = canDeleteAuditsFlag && sessions.length === 1 && isPristineBootstrapAudit(sessions[0]) ? sessions[0] : null;
     let created = false;
 
     setIsAuditMutating(true);
@@ -15870,7 +15759,7 @@ This will remove the account from GapTrack administration and persist the deleti
     } finally {
       setIsAuditMutating(false);
     }
-  }, [activeUser?.email, activeUser?.name, activatePersistedAudit, allowCreateAuditForPlan, auditLoadError, flushActiveAudit, isAuditLoading, isAuditMutating, isEvidenceBusy, isPristineBootstrapAudit, lang, requireAuditManager, sessions]);
+  }, [activeUser?.email, activeUser?.name, activatePersistedAudit, allowCreateAuditForPlan, auditLoadError, flushActiveAudit, isAuditLoading, isAuditMutating, isEvidenceBusy, isPristineBootstrapAudit, lang, requireAuditManager, sessions, canDeleteAuditsFlag]);
 
   const duplicateSession = React.useCallback(async () => {
     if (!requireAuditManager() || !allowCreateAuditForPlan() || isAuditLoading || isAuditMutating || isEvidenceBusy || auditLoadError) return;
@@ -15934,8 +15823,7 @@ This will remove the account from GapTrack administration and persist the deleti
 
     setIsAuditMutating(true);
     try {
-      cancelScheduledAutosave();
-      await waitForPendingSave(deletedId);
+      await flushActiveAudit();
 
       if (sessions.length <= 1) {
         const fresh: Session = {
@@ -15968,7 +15856,7 @@ This will remove the account from GapTrack administration and persist the deleti
         autoOpenedWizardForSessionRef.current = null;
         activatePersistedAudit(fresh.id, freshSnapshot);
         setWizardOpen(true);
-        toast.success(lang === "fr" ? "Audit supprimé. Créez un nouvel audit." : "Audit deleted. Create a new audit.");
+        toast.success(lang === "fr" ? "Audit déplacé dans la corbeille. Créez un nouvel audit." : "Audit moved to trash. Create a new audit.");
         return;
       }
 
@@ -15983,14 +15871,14 @@ This will remove the account from GapTrack administration and persist the deleti
         setIsAuditLoading(true);
         setActiveSessionId(neighbor.id);
       }
-      toast.success(lang === "fr" ? "Audit supprimé" : "Audit deleted");
+      toast.success(lang === "fr" ? "Audit déplacé dans la corbeille" : "Audit moved to trash");
     } catch (error) {
       console.error("Unable to delete audit.", error);
       toast.error(lang === "fr" ? "La suppression n’a pas été confirmée par le serveur." : "The deletion was not confirmed by the server.");
     } finally {
       setIsAuditMutating(false);
     }
-  }, [activeSessionId, activatePersistedAudit, auditLoadError, cancelScheduledAutosave, isAuditLoading, isAuditMutating, isEvidenceBusy, lang, requireAuditDeletion, sessions, waitForPendingSave]);
+  }, [activeSessionId, activatePersistedAudit, auditLoadError, cancelScheduledAutosave, isAuditLoading, isAuditMutating, isEvidenceBusy, lang, requireAuditDeletion, sessions, flushActiveAudit]);
 
   const deleteSession = async () => {
     if (!requireAuditDeletion() || auditLoadError || isAuditLoading || isAuditMutating || isEvidenceBusy) return;
@@ -16002,22 +15890,22 @@ This will remove the account from GapTrack administration and persist the deleti
     )).length;
     const deletionImpact = sessions.length <= 1
       ? (lang === "fr"
-          ? `${rows.length} contrôles, ${evidenceTotal} preuves et ${actionTotal} actions seront supprimés. Un nouvel audit vierge sera ensuite créé.`
-          : `${rows.length} controls, ${evidenceTotal} evidence items and ${actionTotal} actions will be deleted. A fresh blank audit will then be created.`)
+          ? `${rows.length} contrôles, ${evidenceTotal} preuves et ${actionTotal} actions seront déplacés dans la corbeille. Un nouvel audit vierge sera ensuite créé.`
+          : `${rows.length} controls, ${evidenceTotal} evidence items and ${actionTotal} actions will be moved to trash. A fresh blank audit will then be created.`)
       : (lang === "fr"
-          ? `${rows.length} contrôles, ${evidenceTotal} preuves et ${actionTotal} actions seront supprimés avec cet audit.`
-          : `${rows.length} controls, ${evidenceTotal} evidence items and ${actionTotal} actions will be deleted with this audit.`);
+          ? `${rows.length} contrôles, ${evidenceTotal} preuves et ${actionTotal} actions seront conservés avec cet audit dans la corbeille.`
+          : `${rows.length} controls, ${evidenceTotal} evidence items and ${actionTotal} actions will be moved to trash with this audit.`);
 
     const typedAuditName = await appDialog.prompt({
-      title: lang === "fr" ? "Supprimer définitivement cet audit ?" : "Permanently delete this audit?",
-      description: deletionImpact,
+      title: lang === "fr" ? "Déplacer cet audit dans la corbeille ?" : "Move this audit to trash?",
+      description: deletionImpact + (lang === "fr" ? " Après 30 jours, l’audit restera restaurable dans les archives." : " After 30 days, it will remain restorable in Archives."),
       placeholder: auditName,
       required: true,
       expectedValue: auditName,
       expectedInstruction: lang === "fr"
         ? `Saisissez « ${auditName} » pour confirmer.`
         : `Type “${auditName}” to confirm.`,
-      confirmLabel: lang === "fr" ? "Supprimer" : "Delete",
+      confirmLabel: lang === "fr" ? "Déplacer" : "Move",
       cancelLabel: lang === "fr" ? "Annuler" : "Cancel",
       destructive: true,
     });
@@ -16289,6 +16177,7 @@ This will remove the account from GapTrack administration and persist the deleti
         }}
         onDuplicateSession={duplicateSession}
         onDeleteSession={deleteSession}
+        binControl={canDeleteAuditsFlag ? <AuditBin lang={lang} flush={flushActiveAudit} disabled={isAuditLoading || isAuditMutating || isEvidenceBusy || Boolean(auditLoadError)} /> : null}
 		saveState={saveState}
 		lastSavedAt={lastSavedAt}
 		onRenameSession={renameSession}
@@ -16609,6 +16498,9 @@ This will remove the account from GapTrack administration and persist the deleti
       <ScrollTopButton/>
 
       <EvidenceDrawer
+        flush={flushActiveAudit}
+        clearHistory={resetHistory}
+        admin={canDeleteAuditsFlag}
         open={drawerOpen && !isAuditLoading && !auditLoadError}
         onClose={closeEvidence}
         control={drawerControl}
