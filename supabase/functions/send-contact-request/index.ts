@@ -15,6 +15,7 @@ type ContactPayload = {
   consent?: unknown;
   website?: unknown;
   startedAt?: unknown;
+  turnstileToken?: unknown;
 };
 
 const REQUEST_TYPES = new Set<RequestType>(["contact", "premium", "support", "privacy"]);
@@ -173,6 +174,27 @@ function buildAdminHtml(params: {
 </html>`;
 }
 
+async function verifyContactToken(token: unknown): Promise<"valid" | "invalid" | "unavailable"> {
+  if (typeof token !== "string" || !token.trim() || token.length > 2048) return "invalid";
+  const secret = Deno.env.get("TURNSTILE_SECRET_KEY")?.trim();
+  if (!secret) return "unavailable";
+
+  try {
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: new URLSearchParams({ secret, response: token }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return "unavailable";
+    const result = await response.json();
+    if (result?.success !== true || result.action !== "contact") return "invalid";
+    return result.hostname === "gaptrack.fr" || result.hostname === "www.gaptrack.fr"
+      ? "valid" : "invalid";
+  } catch {
+    return "unavailable";
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders(req) });
@@ -195,6 +217,9 @@ Deno.serve(async (req) => {
   let payload: ContactPayload;
   try {
     payload = await req.json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return json(req, { ok: false, error: "Corps JSON invalide." }, 400);
+    }
   } catch {
     return json(req, { ok: false, error: "Corps JSON invalide." }, 400);
   }
@@ -224,6 +249,17 @@ Deno.serve(async (req) => {
   if (!consent) return json(req, { ok: false, error: "Consentement requis." }, 400);
   if (!Number.isFinite(startedAt) || Date.now() - startedAt < 1_500 || Date.now() - startedAt > 7_200_000) {
     return json(req, { ok: false, error: "Veuillez recharger le formulaire puis réessayer." }, 400);
+  }
+
+  const verification = await verifyContactToken(payload.turnstileToken);
+  if (verification !== "valid") {
+    const unavailable = verification === "unavailable";
+    return json(req, {
+      ok: false,
+      error: unavailable
+        ? "Vérification indisponible. Réessayez dans quelques instants."
+        : "Vérification expirée ou invalide. Veuillez réessayer.",
+    }, unavailable ? 503 : 403);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";

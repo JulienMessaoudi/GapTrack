@@ -12,6 +12,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import ContactTurnstile from "./ContactTurnstile";
 import "./ContactRequestPage.css";
 
 type RequestType = "contact" | "premium" | "support" | "privacy";
@@ -89,6 +90,8 @@ export default function ContactRequestPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [verificationId, setVerificationId] = useState(0);
   const startedAt = useRef(Date.now());
 
   const selectedType = useMemo(
@@ -111,7 +114,7 @@ export default function ContactRequestPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !turnstileToken) return;
 
     const name = form.name.trim();
     const email = form.email.trim().toLowerCase();
@@ -151,16 +154,25 @@ export default function ContactRequestPage() {
           consent: form.consent,
           website: form.website,
           startedAt: startedAt.current,
+          turnstileToken,
         },
       });
 
-      if (invokeError) throw invokeError;
+      if (invokeError) {
+        const response = invokeError.context;
+        if (response instanceof Response) {
+          const details = await response.json().catch(() => null);
+          if (typeof details?.error === "string") throw new Error(details.error);
+        }
+        throw new Error("Envoi impossible. Vérifiez votre connexion et réessayez.");
+      }
       if (!data?.ok) throw new Error(data?.error || "La demande n’a pas pu être envoyée.");
 
       setSubmitted(true);
       window.scrollTo({ top: 0 });
     } catch (submissionError) {
-      console.error("GapTrack contact request failed", submissionError);
+      setTurnstileToken("");
+      setVerificationId((id) => id + 1);
       setError(
         submissionError instanceof Error
           ? submissionError.message
@@ -363,9 +375,17 @@ export default function ContactRequestPage() {
             </span>
           </label>
 
+          <ContactTurnstile key={verificationId} onToken={setTurnstileToken} />
+          <p className="gt-contact-form-note">
+            Protection anti-spam par Cloudflare Turnstile.{" "}
+            <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">
+              Confidentialité de Cloudflare
+            </a>
+          </p>
+
           {error ? <div className="gt-contact-error" role="alert">{error}</div> : null}
 
-          <button className="gt-contact-submit" type="submit" disabled={busy}>
+          <button className="gt-contact-submit" type="submit" disabled={busy || !turnstileToken}>
             {busy ? <Loader2 className="gt-contact-spinner" aria-hidden="true" /> : <Send aria-hidden="true" />}
             {busy ? "Envoi en cours…" : "Envoyer la demande"}
           </button>
