@@ -1094,6 +1094,33 @@ async function mergeEvidenceMapWithBackend(
   return mergeEvidenceMaps(localMap || {}, backendMap);
 }
 
+class EvidenceScanError extends Error {}
+
+async function storeCloudEvidence(blob: Blob, storagePath: string, mime: string, name: string,
+  audit: string, control: string, id: string) {
+  const mode = await supabase.rpc("gaptrack_scan_enabled");
+  if (mode.error || typeof mode.data !== "boolean") throw new EvidenceScanError("unavailable");
+  // Compatibility only during deployment. Storage RLS independently blocks direct writes once enabled.
+  if (!mode.data) {
+    const { error } = await supabase.storage.from(EVIDENCE_STORAGE_BUCKET).upload(storagePath, blob, {
+      cacheControl: "0", contentType: mime, upsert: false,
+    });
+    if (error) throw error;
+    return { type: mime, sha256: undefined };
+  }
+  const body = new FormData();
+  body.append("file", blob, name);
+  body.append("audit", audit);
+  body.append("control", control);
+  body.append("id", id);
+  const { data, error } = await supabase.functions.invoke("gaptrack-scan-evidence", { body });
+  if (error || data?.status !== "clean" || data.path !== storagePath ||
+      !/^[0-9a-f]{64}$/.test(data.sha256) || !EVIDENCE_ALLOWED_MIME_TYPES.has(data.type)) {
+    throw new EvidenceScanError(data?.status || "unavailable");
+  }
+  return { type: String(data.type), sha256: String(data.sha256) };
+}
+
 async function uploadEvidenceFileToBackend(params: {
   file: File;
   auditSessionId: string;
@@ -1123,15 +1150,8 @@ async function uploadEvidenceFileToBackend(params: {
     `${params.evidenceId}-${safeFilename}`,
   ].join("/");
 
-  const { error: uploadError } = await supabase.storage
-    .from(EVIDENCE_STORAGE_BUCKET)
-    .upload(storagePath, params.file, {
-      cacheControl: "0",
-      contentType: mimeType,
-      upsert: false,
-    });
-
-  if (uploadError) throw uploadError;
+  const receipt = await storeCloudEvidence(params.file, storagePath, mimeType, safeFilename,
+    params.auditSessionId, params.controlId, params.evidenceId);
 
   const insertPayload: Record<string, unknown> = {
     id: params.evidenceId,
@@ -1140,7 +1160,7 @@ async function uploadEvidenceFileToBackend(params: {
     audit_session_id: params.auditSessionId,
     control_id: params.controlId,
     filename: safeFilename,
-    mime_type: mimeType,
+    mime_type: receipt.type,
     size_bytes: params.file.size,
     storage_bucket: EVIDENCE_STORAGE_BUCKET,
     storage_path: storagePath,
@@ -1178,7 +1198,7 @@ async function uploadEvidenceFileToBackend(params: {
     storageKey: String(data?.storage_path || storagePath),
     ownerUserId: typeof data?.owner_user_id === "string" ? data.owner_user_id : userId,
     groupId: context.subscriptionPlan === "premium_team" && typeof data?.group_id === "string" ? data.group_id : undefined,
-    sha256: params.sha256,
+    sha256: receipt.sha256 ?? params.sha256,
     contentAvailable: true,
   };
 }
@@ -1261,14 +1281,8 @@ async function copyBackendEvidenceItemToAudit(
     `${newId}-${filename}`,
   ].join("/");
 
-  const { error: uploadError } = await supabase.storage
-    .from(EVIDENCE_STORAGE_BUCKET)
-    .upload(storagePath, sourceBlob, {
-      cacheControl: "0",
-      contentType: mimeType,
-      upsert: false,
-    });
-  if (uploadError) throw uploadError;
+  const receipt = await storeCloudEvidence(sourceBlob, storagePath, mimeType, filename,
+    targetAuditSessionId, controlId, newId);
 
   const insertPayload: Record<string, unknown> = {
     id: newId,
@@ -1277,7 +1291,7 @@ async function copyBackendEvidenceItemToAudit(
     audit_session_id: targetAuditSessionId,
     control_id: controlId,
     filename,
-    mime_type: mimeType,
+    mime_type: receipt.type,
     size_bytes: item.size || sourceBlob.size,
     storage_bucket: EVIDENCE_STORAGE_BUCKET,
     storage_path: storagePath,
@@ -1306,6 +1320,7 @@ async function copyBackendEvidenceItemToAudit(
   const data = result.data as any;
   return {
     ...item,
+    sha256: receipt.sha256 ?? item.sha256,
     id: String(data?.id || newId),
     filename: String(data?.filename || filename),
     size: Number(data?.size_bytes ?? item.size ?? sourceBlob.size),
@@ -12906,6 +12921,16 @@ function EvidenceDrawer({ open, onClose, control, auditSessionId, evidenceMap, p
         );
       }
     } catch (error) {
+      if (error instanceof EvidenceScanError) {
+        const fr = lang === "fr";
+        toast.error(error.message === "blocked"
+          ? (fr ? "Document bloqué par l’antivirus. Aucun partage effectué." : "Antivirus blocked this file. It was not shared.")
+          : error.message === "invalid"
+          ? (fr ? "Format ou contenu refusé. Utilisez PDF, PNG, JPEG, TXT, CSV, DOCX, XLSX ou PPTX (10 Mo max)." : "Invalid file. Use PDF, PNG, JPEG, TXT, CSV, DOCX, XLSX or PPTX (10 MB max).")
+          : (fr ? "Analyse indisponible. Preuve non publiée. Réessayez plus tard." : "Scan unavailable. File not published. Please retry later."));
+        setBusy(false);
+        return;
+      }
       console.error("Evidence upload error:", error);
       toast.error(
         canUseCloudStorage

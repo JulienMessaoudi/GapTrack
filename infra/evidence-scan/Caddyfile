@@ -1,0 +1,15 @@
+{$SCAN_HOST} {
+  @scan {
+    method POST
+    path /scan
+  }
+  handle @scan {
+    request_body {
+      max_size 10485760
+    }
+    reverse_proxy scanner:8080
+  }
+  handle {
+    respond 404
+  }
+}
