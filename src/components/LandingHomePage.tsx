@@ -1690,6 +1690,29 @@ function AboutPage() {
         </div>
       </div>
 
+      <section className="gth-about-section gth-reveal" id="fondateur" aria-labelledby="gth-founder-title">
+        <h2 id="gth-founder-title">Le fondateur</h2>
+        <div className="gth-founder">
+          <img
+            src="/images/about/julien-messaoudi.webp"
+            alt="Portrait de Julien Messaoudi"
+            width={800}
+            height={800}
+            loading="lazy"
+            decoding="async"
+          />
+          <div>
+            <h3>Julien Messaoudi</h3>
+            <p>Élève ingénieur en cybersécurité, je m’intéresse à la gouvernance, à la gestion des risques et à la conformité (GRC).</p>
+            <p>J’ai créé GapTrack pour que chacun puisse mener ses audits avec ses propres grilles et retrouver, pour chaque écart, les preuves, le responsable et les actions à suivre.</p>
+            <a href={JULIEN_LINKEDIN_URL} target="_blank" rel="noopener noreferrer" aria-label="Voir le profil LinkedIn de Julien Messaoudi (nouvel onglet)">
+              <Linkedin size={17} aria-hidden="true" />
+              Voir mon profil LinkedIn
+            </a>
+          </div>
+        </div>
+      </section>
+
       <div className="gth-about-cta gth-about-cta-simple gth-reveal">
         <div className="gth-network" aria-hidden="true" />
         <strong>Un outil pensé pour une conformité plus simple, plus fiable et plus utile.</strong>
