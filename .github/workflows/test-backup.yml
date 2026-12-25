@@ -1,0 +1,20 @@
+name: Test backup restoration
+on:
+  pull_request:
+    paths:
+      - 'ops/cloud-backup/**'
+      - '.github/workflows/test-backup.yml'
+permissions:
+  contents: read
+jobs:
+  restore-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/cloud-backup
+      - run: docker build -t gt-vault ops/cloud-backup
+      - run: docker run --rm --network none gt-vault -m unittest -v
+      - run: docker run --rm --network none gt-vault test_postgres.py

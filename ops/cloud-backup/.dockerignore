@@ -3,3 +3,4 @@
 !recover.py
 !test_backup.py
 !Dockerfile
+!test_postgres.py
