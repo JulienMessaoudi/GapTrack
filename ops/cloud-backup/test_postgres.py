@@ -20,7 +20,7 @@ def check():
                 db.execute("create schema private; create schema storage")
                 db.execute("create database restored")
                 db.execute("create table private.gaptrack_bin(id int); insert into private.gaptrack_bin values(42)")
-                db.execute("create table storage.objects(bucket_id text,name text,metadata jsonb)")
+                db.execute("create table storage.objects(bucket_id text,name text,metadata jsonb,id uuid default gen_random_uuid())")
                 db.execute("insert into storage.objects values ('gaptrack-evidence','test/a/b/x.txt','{\"size\":5,\"mimetype\":\"text/plain\"}')")
                 db.execute("create table public.gaptrack_evidence_files(storage_path text,storage_bucket text,size_bytes bigint)")
                 db.execute("insert into public.gaptrack_evidence_files values ('test/a/b/x.txt','gaptrack-evidence',5)")
