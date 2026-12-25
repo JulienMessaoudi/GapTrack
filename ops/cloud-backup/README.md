@@ -26,7 +26,7 @@ insert into private.backup_writer(user_id) values ('UUID_DU_COMPTE_TECHNIQUE'::u
 ```bash
 umask 077
 mkdir "$HOME/gaptrack-recovery" && cd "$HOME/gaptrack-recovery" || exit 1
-openssl req -x509 -newkey rsa:4096 -sha256 -days 1825 -subj "/CN=GapTrack-Backup" -keyout recovery.key -out recipient.pem
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:4096 -sha256 -days 1825 -subj "/CN=GapTrack-Backup" -keyout recovery.key -out recipient.pem
 openssl x509 -in recipient.pem -noout -fingerprint -sha256 -dates
 ```
 
@@ -59,7 +59,7 @@ pg_restore --list verified/database.dump
 
 Le déchiffrement demande la phrase de passe. Le programme contrôle l’authentification AES-GCM, le manifeste et chaque empreinte avant de livrer le dossier verified. Le dossier doit être absent au départ. Son contenu est confidentiel et déchiffré.
 
-Pour une restauration complète, préparer une base isolée compatible Supabase, avec les extensions, rôles, fonctions et identités Auth correspondantes. Vérifier les références et le droit d’accès aux données historiques. Utiliser un fichier de service libpq nommé gaptrack_recovery **réservé à la recette**. Examiner la liste du dump avant de restaurer. Éviter les conflits avec les objets déjà présents.
+Pour une restauration complète, préparer une base isolée compatible Supabase, avec les extensions, rôles, fonctions et identités Auth correspondantes. Vérifier les références et le droit d’accès aux données historiques. Utiliser un fichier de service libpq nommé gaptrack_recovery **réservé à la recette**. Examiner la liste du dump avant de restaurer. La sélection des schémas peut inclure CREATE SCHEMA public et private. Dans une base de recette déjà initialisée, utiliser pg_restore --list pour préparer une liste de restauration et --use-list pour omettre uniquement les créations de schémas déjà présents. Ne supprimer aucun schéma existant. La commande suivante suppose que les schémas à créer sont absents.
 
 ```bash
 pg_restore --exit-on-error --single-transaction --no-owner --no-acl --dbname="service=gaptrack_recovery" verified/database.dump

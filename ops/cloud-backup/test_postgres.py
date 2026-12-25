@@ -1,5 +1,6 @@
 """Disposable PostgreSQL round trip in the CI container. No production credentials."""
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -37,8 +38,11 @@ def check():
                      "-subj","/CN=Fake backup", "-keyout",str(key),"-out",str(cert)])
             b.encrypt(root,cert)
             b.restore(root/"backup.cms",key,root/"verified")
-            command(["pg_restore","-h",work,"-d","restored","--exit-on-error","--no-owner","--no-acl",
-                     str(root/"verified/database.dump")])
+            # The schema-filtered dump includes CREATE SCHEMA public.
+            with connect(host=work, dbname="restored", autocommit=True) as empty:
+                empty.execute("drop schema public")
+            subprocess.run(["pg_restore","-h",work,"-d","restored","--exit-on-error","--no-owner","--no-acl",
+                     str(root/"verified/database.dump")], check=True)
             with connect(host=work, dbname="restored") as restored:
                 assert restored.execute("select id from private.gaptrack_bin").fetchone()[0] == 42
                 assert restored.execute("select size_bytes from public.gaptrack_evidence_files").fetchone()[0] == 5
