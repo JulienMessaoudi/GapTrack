@@ -1,0 +1,40 @@
+name: GapTrack encrypted backups
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: gaptrack-encrypted-vault
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.repository == 'JulienMessaoudi/GapTrack' && github.ref == 'refs/heads/main' && vars.GAPTRACK_BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: gaptrack-backups
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/cloud-backup
+      - name: Build and verify on disposable data
+        run: |
+          docker build -t gt-vault ops/cloud-backup
+          docker run --rm --network none gt-vault -m unittest -v
+      - name: Snapshot and read back the encrypted archive
+        env:
+          SOURCE_POOLER_HOST: ${{ secrets.SOURCE_POOLER_HOST }}
+          SOURCE_DB_PASSWORD: ${{ secrets.SOURCE_DB_PASSWORD }}
+          SOURCE_CA_PEM: ${{ secrets.SOURCE_CA_PEM }}
+          SOURCE_STORAGE_KEY: ${{ secrets.SOURCE_STORAGE_KEY }}
+          VAULT_PUBLISHABLE_KEY: ${{ secrets.VAULT_PUBLISHABLE_KEY }}
+          VAULT_EMAIL: ${{ secrets.VAULT_EMAIL }}
+          VAULT_PASSWORD: ${{ secrets.VAULT_PASSWORD }}
+          BACKUP_CERT_PEM: ${{ secrets.BACKUP_CERT_PEM }}
+        run: |
+          docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,size=384m,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e SOURCE_POOLER_HOST -e SOURCE_DB_PASSWORD -e SOURCE_CA_PEM -e SOURCE_STORAGE_KEY \
+            -e VAULT_PUBLISHABLE_KEY -e VAULT_EMAIL -e VAULT_PASSWORD -e BACKUP_CERT_PEM gt-vault
