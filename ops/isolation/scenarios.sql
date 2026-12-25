@@ -12,14 +12,14 @@ insert into private.gaptrack_service_config values(true,person(5));
 insert into gaptrack_audit_sessions(id,group_id,owner_user_id,state)
 values ('one','A',person(1),'{}'), ('two','B',person(2),'{}');
 insert into gaptrack_evidence_files(id,group_id,audit_session_id,control_id,owner_user_id,storage_path)
-select person(100+row_number() over(order by id)::int),group_id,id,'c',owner_user_id,
+select person(100+row_number() over(order by id)::int),group_id,id,'c',case when group_id='A' then person(7) else owner_user_id end,
  group_id||'/'||id||'/c/proof' from gaptrack_audit_sessions;
 insert into storage.objects select 'gaptrack-evidence',storage_path from gaptrack_evidence_files;
-insert into gaptrack_comments(group_id,audit_session_id) select group_id,id from gaptrack_audit_sessions;
+insert into gaptrack_comments(id,group_id,audit_session_id) select gen_random_uuid(),group_id,id from gaptrack_audit_sessions;
 insert into gaptrack_action_assignments(group_id,audit_session_id) select group_id,id from gaptrack_audit_sessions;
 insert into gaptrack_evidence_reviews(group_id,audit_session_id) select group_id,id from gaptrack_audit_sessions;
-insert into gaptrack_mentions(group_id,mentioned_user_id)
-select g,id from gaptrack_profiles cross join (values('A'),('B')) groups(g);
+insert into gaptrack_mentions(group_id,mentioned_user_id,comment_id)
+select c.group_id,p.id,c.id from gaptrack_profiles p cross join gaptrack_comments c;
 
 create procedure login(n int,level text default 'aal1') language plpgsql as $$
 begin
@@ -114,6 +114,17 @@ call login(7);
 call visible('deleted profile',null);
 call login(1,'aal2');
 call visible('preserved company records','A');
+do $ begin
+ perform expect(exists(select from gaptrack_evidence_files where owner_user_id=person(7)), 'former author proof');
+end $;
+reset role;
+insert into private.gaptrack_bin(audit_id,item_id) values ('one','');
+set local role authenticated;
+call visible('recycled audit and dependencies',null);
+reset role;
+update private.gaptrack_bin set restored_at=now();
+set local role authenticated;
+call visible('restored audit and dependencies','A');
 reset role;
 update gaptrack_profiles set subscription_plan='premium_solo',group_id=null where id=person(8);
 insert into gaptrack_audit_sessions values('personal',person(8),'{}','{}',now(),now(),'group-'||person(8));

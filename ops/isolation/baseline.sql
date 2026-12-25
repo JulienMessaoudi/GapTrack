@@ -7,10 +7,10 @@ create schema storage;
 grant usage on schema auth, private, storage to authenticated;
 create table auth.mfa_factors(user_id uuid,status text);
 create function auth.uid() returns uuid language sql stable as $$
- select current_setting('fixture.uid')::uuid
+ select nullif(current_setting('fixture.uid',true),'')::uuid
 $$;
 create function auth.jwt() returns jsonb language sql stable as $$
- select jsonb_build_object('aal',current_setting('fixture.aal'))
+ select jsonb_build_object('aal',current_setting('fixture.aal',true))
 $$;
 create function storage.foldername(text) returns text[] language sql immutable as $$
  select (string_to_array($1,'/'))[1:array_length(string_to_array($1,'/'),1)-1]
