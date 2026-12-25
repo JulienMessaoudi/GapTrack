@@ -89,6 +89,10 @@ call changed('viewer cannot edit','update gaptrack_audit_sessions set state=null
 call changed('viewer cannot upload',$q$insert into storage.objects values ('gaptrack-evidence','A/one/c/new')$q$,0);
 call login(4);
 call visible('contributor A','A');
+savepoint uploads;
+call changed('contributor can upload for A',$q$insert into storage.objects values ('gaptrack-evidence','A/one/c/new')$q$,1);
+call changed('contributor cannot upload for B',$q$insert into storage.objects values ('gaptrack-evidence','B/two/c/new')$q$,0);
+rollback to uploads;
 call changed('contributor edit A',$q$update gaptrack_audit_sessions set state='{}' where id='one'$q$,1);
 call changed('contributor cannot create audit',$q$insert into gaptrack_audit_sessions(id,group_id,owner_user_id)
  values ('new','A',auth.uid())$q$,0);
@@ -106,6 +110,7 @@ reset role;
 update gaptrack_profiles set active=true,group_id='B' where id=person(6);
 set local role authenticated;
 call visible('member transferred to B','B');
+call changed('no edits after departure',$q$update gaptrack_audit_sessions set state='{}' where id='one'$q$,0);
 call login(1,'aal2');
 do $$ begin
  perform expect((gaptrack_admin_delete_user_profile(person(7))->>'deleted')::bool,'soft deletion');
@@ -114,9 +119,9 @@ call login(7);
 call visible('deleted profile',null);
 call login(1,'aal2');
 call visible('preserved company records','A');
-do $ begin
+do $$ begin
  perform expect(exists(select from gaptrack_evidence_files where owner_user_id=person(7)), 'former author proof');
-end $;
+end $$;
 reset role;
 insert into private.gaptrack_bin(audit_id,item_id) values ('one','');
 set local role authenticated;
